@@ -1,5 +1,24 @@
 # lg-luma
 
+## 0.1.0
+
+First Foyer release (a fork of Luma 2.2.160).
+
+### Minor Changes
+
+- Add a Streaming app choice for Games: open Moonlight (default) or Nightjar from a game page. Nightjar has no deep link yet, so you pick the game inside it. Switching the choice cancels a Play that is waiting for the PC, Nightjar no longer triggers the Moonlight resume check, and the Streaming app row stays reachable with many PCs listed.
+- Show a wallpaper splash at launch and match the saved background when staging the native Home integration.
+- Rebrand the app as Foyer, with a new name, app ID and artwork.
+
+### Patch Changes
+
+- Decode Home Assistant compressed `subscribe_entities` updates correctly so live entity states and attributes stay current.
+- Coalesce Home Assistant live updates so tiles stay current and keep responding on a busy home.
+- Namespace the root helper files and logs per app ID, using a `foyer-` prefix, so they no longer collide with Luma's.
+- Fix the CI and Linux build so the native IPK and Homebrew feed are built and published reliably.
+
+Earlier history below is the upstream Luma changelog.
+
 ## 2.2.2
 
 ### Patch Changes
