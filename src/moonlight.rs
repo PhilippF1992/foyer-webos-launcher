@@ -1539,6 +1539,54 @@ pub fn wake(mac: &str) -> Result<(), String> {
 pub fn launch_params(link: &MoonlightLink, id: i64) -> serde_json::Value {
     serde_json::json!({"host_uuid":link.host_uuid,"host_app_id":id})
 }
+
+/// The webOS app that renders the stream. Luma pairs with the PC and lists its
+/// games itself; this only picks which installed client Play opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StreamClient {
+    #[default]
+    Moonlight,
+    Nightjar,
+}
+impl StreamClient {
+    pub fn app_id(self) -> &'static str {
+        match self {
+            Self::Moonlight => "com.limelight.webos",
+            Self::Nightjar => "com.butterpollo.nightjar",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Moonlight => "Moonlight",
+            Self::Nightjar => "Nightjar",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            Self::Moonlight => Self::Nightjar,
+            Self::Nightjar => Self::Moonlight,
+        }
+    }
+    /// Luma may open the client right away. A client that is told the game
+    /// needs the PC awake first; one that picks its own host (Nightjar) does not.
+    pub fn launch_now(self, host_online: bool) -> bool {
+        host_online || !self.takes_game()
+    }
+    /// Whether Luma can tell the client which host and game to open.
+    pub fn takes_game(self) -> bool {
+        self == Self::Moonlight
+    }
+    /// Luna launch params. Nightjar has no launch parameters or deep link yet,
+    /// so the user picks the game inside it. If a future Nightjar accepts a
+    /// host and game id, build that payload here (and set `takes_game`).
+    pub fn launch_params(self, link: &MoonlightLink, id: i64) -> serde_json::Value {
+        match self {
+            Self::Moonlight => launch_params(link, id),
+            Self::Nightjar => serde_json::json!({}),
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1731,14 +1779,66 @@ mod tests {
     fn backwards_prefs_and_stack_options() {
         let prefs: crate::model::Preferences = serde_json::from_str("{}").unwrap();
         assert!(!prefs.moonlight.paired);
-        // Category, Card shape, Show, Move up, Move down, Unpair, Remove.
-        assert_eq!(crate::stacks::option_count("moonlight"), 7);
-        assert_eq!(crate::stacks::option_count("moonlight"), 7);
+        // Category, Card shape, Show, Move up, Move down, Streaming app, Unpair, Remove.
+        assert_eq!(crate::stacks::option_count("moonlight"), 8);
+        assert_eq!(crate::stacks::option_count("jellyfin"), 7);
         let l = MoonlightLink::default();
         assert_eq!(
             serde_json::from_str::<MoonlightLink>(&serde_json::to_string(&l).unwrap()).unwrap(),
             l
         );
+    }
+    #[test]
+    fn stream_client_ids_labels_and_toggle() {
+        assert_eq!(StreamClient::default(), StreamClient::Moonlight);
+        assert_eq!(StreamClient::Moonlight.app_id(), "com.limelight.webos");
+        assert_eq!(StreamClient::Nightjar.app_id(), "com.butterpollo.nightjar");
+        assert_eq!(StreamClient::Moonlight.label(), "Moonlight");
+        assert_eq!(StreamClient::Nightjar.label(), "Nightjar");
+        assert_eq!(StreamClient::Moonlight.next(), StreamClient::Nightjar);
+        assert_eq!(StreamClient::Nightjar.next(), StreamClient::Moonlight);
+    }
+    #[test]
+    fn only_a_client_that_takes_the_game_waits_for_the_host() {
+        assert!(StreamClient::Moonlight.launch_now(true));
+        assert!(!StreamClient::Moonlight.launch_now(false));
+        assert!(StreamClient::Nightjar.launch_now(true));
+        assert!(StreamClient::Nightjar.launch_now(false));
+    }
+    #[test]
+    fn stream_client_launch_params() {
+        let l = MoonlightLink {
+            host_uuid: "abc".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            StreamClient::Moonlight.launch_params(&l, 55),
+            serde_json::json!({"host_uuid":"abc","host_app_id":55})
+        );
+        assert_eq!(
+            StreamClient::Nightjar.launch_params(&l, 55),
+            serde_json::json!({})
+        );
+    }
+    #[test]
+    fn stream_client_serde_and_old_prefs() {
+        assert_eq!(
+            serde_json::to_string(&StreamClient::Nightjar).unwrap(),
+            "\"nightjar\""
+        );
+        let prefs: crate::model::Preferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(prefs.stream_client, StreamClient::Moonlight);
+        let old: crate::model::Preferences =
+            serde_json::from_str(r#"{"moonlight":{"paired":true,"host_uuid":"u"}}"#).unwrap();
+        assert!(old.moonlight.paired);
+        assert_eq!(old.stream_client, StreamClient::Moonlight);
+        let chosen = crate::model::Preferences {
+            stream_client: StreamClient::Nightjar,
+            ..Default::default()
+        };
+        let back: crate::model::Preferences =
+            serde_json::from_str(&serde_json::to_string(&chosen).unwrap()).unwrap();
+        assert_eq!(back.stream_client, StreamClient::Nightjar);
     }
     #[test]
     fn pairing_screen_back_cancels() {
@@ -1770,6 +1870,109 @@ mod tests {
         let effects = state.back();
         assert!(matches!(effects.as_slice(), [Effect::MoonlightCancel]));
         assert_eq!(state.settings_level, SettingsLevel::MoonlightHosts);
+    }
+    #[test]
+    fn streaming_app_row_toggles_the_client_and_keeps_unpair_and_remove() {
+        use crate::state::{Effect, Page, STACKS_SECTION, SettingsLevel, State, Target};
+        let mut state = State::new(crate::model::Preferences::default());
+        state.preferences.moonlight.paired = true;
+        state.preferences.stacks = vec![crate::stacks::StackConfig {
+            source: "moonlight".into(),
+            ..Default::default()
+        }];
+        state.stack_items = vec![vec![]];
+        state.page = Page::Settings;
+        state.section = STACKS_SECTION;
+        state.settings_level = SettingsLevel::StackConfig(0);
+        state.focus = Target::StackOpt(5);
+        assert_eq!(state.preferences.stream_client, StreamClient::Moonlight);
+        assert_eq!(state.activate(), vec![Effect::Save]);
+        assert_eq!(state.preferences.stream_client, StreamClient::Nightjar);
+        assert_eq!(state.activate(), vec![Effect::Save]);
+        assert_eq!(state.preferences.stream_client, StreamClient::Moonlight);
+        // Unpair moved to row 6 and keeps the chosen client.
+        state.preferences.stream_client = StreamClient::Nightjar;
+        state.focus = Target::StackOpt(6);
+        assert_eq!(state.activate(), vec![Effect::Save]);
+        assert!(!state.preferences.moonlight.paired);
+        assert_eq!(state.preferences.stream_client, StreamClient::Nightjar);
+        assert_eq!(state.preferences.stacks.len(), 1);
+        // Remove is row 7.
+        state.focus = Target::StackOpt(7);
+        state.activate();
+        assert!(state.preferences.stacks.is_empty());
+    }
+    #[test]
+    fn host_page_streaming_app_row_is_reachable_and_toggles_before_pairing() {
+        use crate::state::{Direction, Effect, Page, STACKS_SECTION, SettingsLevel, State, Target};
+        let mut state = State::new(crate::model::Preferences::default());
+        state.page = Page::Settings;
+        state.section = STACKS_SECTION;
+        state.settings_level = SettingsLevel::MoonlightHosts;
+        state.moonlight_hosts.push(Host {
+            name: "BEAST".into(),
+            address: "192.168.1.140".into(),
+            ..Default::default()
+        });
+        // Host 0, Enter IP (1), Search again (2), Streaming app (3).
+        state.focus = Target::MoonlightHost(2);
+        state.direction(Direction::Down, &[]);
+        assert_eq!(state.focus, Target::MoonlightHost(3));
+        state.direction(Direction::Down, &[]);
+        assert_eq!(
+            state.focus,
+            Target::MoonlightHost(3),
+            "no row past the last"
+        );
+        assert_eq!(state.activate(), vec![Effect::Save]);
+        assert_eq!(state.preferences.stream_client, StreamClient::Nightjar);
+        assert_eq!(state.settings_level, SettingsLevel::MoonlightHosts);
+        assert!(!state.preferences.moonlight.paired);
+        assert_eq!(state.activate(), vec![Effect::Save]);
+        assert_eq!(state.preferences.stream_client, StreamClient::Moonlight);
+        // The rows above keep their meaning.
+        state.focus = Target::MoonlightHost(2);
+        assert!(matches!(
+            state.activate().as_slice(),
+            [Effect::MoonlightDiscover(_)]
+        ));
+    }
+    #[test]
+    fn nightjar_play_does_not_record_a_recent_game() {
+        use crate::state::{Effect, GameCard, State, Target};
+        let item = StackItem {
+            id: 7,
+            title: "Doom".into(),
+            poster: None,
+        };
+        let mut state = State::new(crate::model::Preferences::default());
+        state.game = Some(GameCard::new(
+            &item,
+            "BEAST",
+            true,
+            false,
+            Target::StackCard(0, 0),
+        ));
+        state.focus = Target::GamePlay;
+        let effects = state.activate();
+        assert!(effects.contains(&Effect::MoonlightPlay(7)));
+        assert_eq!(state.preferences.games.played.len(), 1);
+        state.preferences.stream_client = StreamClient::Nightjar;
+        state.preferences.games.played.clear();
+        let effects = state.activate();
+        assert!(effects.contains(&Effect::MoonlightPlay(7)));
+        assert!(state.preferences.games.played.is_empty());
+    }
+    #[test]
+    fn nightjar_apps_are_gaming() {
+        let app = crate::model::App::new("com.butterpollo.nightjar", "Nightjar");
+        assert_eq!(app.category, "Gaming");
+        assert_eq!(app.brand, "gaming");
+        let moonlight = crate::model::App::new("com.limelight.webos", "Moonlight");
+        assert_eq!(
+            (moonlight.brand.as_str(), moonlight.category.as_str()),
+            ("moonlight", "Gaming")
+        );
     }
     #[test]
     fn sunshine_xml_http_status() {

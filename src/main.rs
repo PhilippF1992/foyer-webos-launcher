@@ -357,16 +357,24 @@ fn effects(
             }
             Effect::MoonlightPlay(id) => {
                 if state.preferences.moonlight.paired {
-                    if state.moonlight_online {
+                    if state
+                        .preferences
+                        .stream_client
+                        .launch_now(state.moonlight_online)
+                    {
                         if platform.webos {
                             state.launching = true;
                             state.moonlight_launched = true;
                             platform.send(Request::MoonlightLaunch(
+                                state.preferences.stream_client,
                                 state.preferences.moonlight.clone(),
                                 id,
                             ));
                         } else {
-                            state.notify("Desktop preview: launch Moonlight");
+                            state.notify(format!(
+                                "Desktop preview: launch {}",
+                                state.preferences.stream_client.label()
+                            ));
                         }
                     } else {
                         state.moonlight_pending = Some(id);
@@ -1288,11 +1296,15 @@ fn moonlight_tick(state: &mut State, preferences_path: &std::path::Path, platfor
                         state.launching = true;
                         state.moonlight_launched = true;
                         platform.send(Request::MoonlightLaunch(
+                            state.preferences.stream_client,
                             state.preferences.moonlight.clone(),
                             id,
                         ));
                     } else {
-                        state.notify("Desktop preview: would launch Moonlight");
+                        state.notify(format!(
+                            "Desktop preview: would launch {}",
+                            state.preferences.stream_client.label()
+                        ));
                     }
                 }
             }
@@ -1386,7 +1398,12 @@ fn moonlight_tick(state: &mut State, preferences_path: &std::path::Path, platfor
                             "Game closed on {}",
                             state.preferences.moonlight.host_name
                         ));
-                        platform.send(Request::CloseApp("com.limelight.webos".into()));
+                        // Nightjar picks its own host and may stream something else.
+                        if state.preferences.stream_client.takes_game() {
+                            platform.send(Request::CloseApp(
+                                state.preferences.stream_client.app_id().into(),
+                            ));
+                        }
                     }
                     Err(error) => {
                         if let Some(game) = state.game.as_mut() {

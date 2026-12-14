@@ -86,10 +86,15 @@ fn draw_game(
     let mut y = p.y + PAD;
     let kick = movie_view::body(assets, 18., 600).tracking(0.08);
     let (accent, _) = state.accent_colors();
+    let client = state.preferences.stream_client;
     let source = if info.is_some() {
         format!("{} · STEAM", game.host.to_uppercase())
     } else {
-        format!("{} · MOONLIGHT", game.host.to_uppercase())
+        format!(
+            "{} · {}",
+            game.host.to_uppercase(),
+            client.label().to_uppercase()
+        )
     };
     let at = out.draw.len();
     let kw = assets.width("GAME", kick).ceil();
@@ -211,12 +216,20 @@ fn draw_game(
 
     // Buttons: two states only (grey / accent gradient), sized to content.
     let resume = format!("Resume on {}", game.host);
-    let play_label = format!("Play on {}", game.host);
+    let play_label = if client.takes_game() {
+        format!("Play on {}", game.host)
+    } else {
+        format!("Open {}", client.label())
+    };
     let mut buttons: Vec<(Target, Button)> = vec![(
         Target::GamePlay,
         Button {
             icon: Some("play"),
-            label: if game.running { &resume } else { &play_label },
+            label: if game.running && client.takes_game() {
+                &resume
+            } else {
+                &play_label
+            },
             chevron: false,
             primary: true,
             size: 28.,
@@ -275,6 +288,24 @@ fn draw_game(
         let r = movie_view::button(out, state, assets, b, x, y, state.focus_level(target));
         out.control(target.clone(), r, false);
         x += r.w + 20.;
+    }
+    if !client.takes_game() {
+        // The client cannot be told which game to open: say so, in the gap
+        // between the buttons and the screenshots.
+        let hint = format!(
+            "{} has no deep link yet: choose {} in {}",
+            client.label(),
+            game.title,
+            client.label()
+        );
+        let style = movie_view::body(assets, 22., 500);
+        out.text(
+            super::tvos_settings_view::ellipsis_for_smart(assets, &hint, style, text_w),
+            Rect::new(left, y + movie_view::BUTTON_H + 12., text_w, 28.),
+            style,
+            c(0xffffff, 0.7),
+            false,
+        );
     }
     movie_view::slide(out, at, stage(4.), 0., BLOCK_DY);
     let below_buttons = y + 84. + 48.;
@@ -354,7 +385,10 @@ fn draw_game(
     );
     // How to leave the stream: Moonlight has the gamepad, not Luma. With root,
     // pad_watch closes the game on a double Start+Select.
-    let hint = if state.root.is_some() {
+    // Nightjar has its own exit: BACK held on the remote opens its Control Center.
+    let hint = if !client.takes_game() {
+        "To exit, hold BACK, then choose Quit game"
+    } else if state.root.is_some() {
         "To exit the game, press Start + Select twice"
     } else {
         "To exit, hold Start + Select + LB + RB, then Quit"
