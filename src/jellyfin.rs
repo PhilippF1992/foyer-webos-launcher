@@ -177,7 +177,7 @@ fn agent() -> ureq::Agent {
 
 fn auth(device_id: &str, token: &str) -> String {
     let mut header = format!(
-        "MediaBrowser Client=\"Luma\", Device=\"LG TV\", DeviceId=\"{device_id}\", Version=\"{}\"",
+        "MediaBrowser Client=\"Foyer\", Device=\"LG TV\", DeviceId=\"{device_id}\", Version=\"{}\"",
         env!("CARGO_PKG_VERSION")
     );
     if !token.is_empty() {

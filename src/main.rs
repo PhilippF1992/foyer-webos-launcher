@@ -386,7 +386,7 @@ fn effects(
                         ));
                     }
                 } else {
-                    state.notify("Connect Luma to Sunshine first");
+                    state.notify("Connect Foyer to Sunshine first");
                 }
             }
             Effect::StacksRefresh => stacks_refresh(state),
@@ -911,7 +911,7 @@ fn jellyfin_form_start() {
         }],
         submit_label: "Connect".into(),
         success_title: "Server found".into(),
-        success_message: "Look at your TV: Luma shows a Quick Connect code.".into(),
+        success_message: "Look at your TV: Foyer shows a Quick Connect code.".into(),
         route: "/jellyfin".into(),
     };
     let (server_tx, servers) = std::sync::mpsc::channel();
@@ -2368,7 +2368,7 @@ fn run() -> Result<(), String> {
         Size::new(1280, 720)
     });
     let create_window = || {
-        let mut builder = video.window("Luma", requested.width, requested.height);
+        let mut builder = video.window("Foyer", requested.width, requested.height);
         builder.opengl().allow_highdpi().position_centered();
         if options.fullscreen || (webos && options.resolution.is_none() && !requested.is_4k()) {
             builder.fullscreen_desktop();

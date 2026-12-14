@@ -14,7 +14,7 @@ const requestedTag =
 if (requestedTag && requestedTag !== tag)
   throw new Error(`Release tag must be ${tag}, matching the packaged app version.`);
 
-const repository = process.env.GITHUB_REPOSITORY || 'funnymataleao/luma-webos-launcher';
+const repository = process.env.GITHUB_REPOSITORY || 'PhilippF1992/foyer-webos-launcher';
 if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid GitHub repository name.');
 const sourceUrl = `https://github.com/${repository}`;
 const releaseUrl = `${sourceUrl}/releases/latest/download`;
@@ -34,7 +34,7 @@ if (player.id !== 'com.philippfreese.foyer.player' || player.type !== 'web') {
 const playerFilename = `${player.id}_${player.version}_all.ipk`;
 const playerBytes = await fs.readFile(path.join(output, playerFilename));
 const playerIcon = `https://raw.githubusercontent.com/${repository}/main/extras/player/app/icon.png`;
-const playerDescription = 'Companion video player for Jellyfin and Plex media playback in Luma.';
+const playerDescription = 'Companion video player for Jellyfin and Plex media playback in Foyer.';
 const playerDescriptionFilename = 'player-description.html';
 const playerManifest = {
   id: player.id,

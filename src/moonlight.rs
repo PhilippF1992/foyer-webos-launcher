@@ -347,7 +347,7 @@ impl Service {
                                 }));
                             let result = attempt.unwrap_or_else(|_| {
                                 log_phase(0, "pair worker panicked");
-                                Err("Pairing failed inside Luma. Try again.".into())
+                                Err("Pairing failed inside Foyer. Try again.".into())
                             });
                             let was_cancelled = flag.load(Ordering::SeqCst);
                             {
@@ -965,7 +965,7 @@ fn https_inner(
     let cert = der(&link.client_cert_pem)?;
     let key = rustls_pemfile::private_key(&mut BufReader::new(link.client_key_pem.as_bytes()))
         .map_err(|e| e.to_string())?
-        .ok_or("Missing Luma RSA key")?;
+        .ok_or("Missing Foyer RSA key")?;
     let observed = Arc::new(Mutex::new(None));
     let pinned = if legacy_recovery && link.server_cert_pem.is_empty() {
         Vec::new()
@@ -1070,7 +1070,7 @@ fn authenticated_serverinfo_paired(link: &MoonlightLink) -> Result<bool, String>
         || link.client_cert_pem.is_empty()
         || link.client_key_pem.is_empty()
     {
-        return Err("No pinned Sunshine certificate or Luma identity".into());
+        return Err("No pinned Sunshine certificate or Foyer identity".into());
     }
     let payload = https(
         link,
@@ -1353,7 +1353,7 @@ fn pair(
     let private = RsaPrivateKey::from_pkcs8_pem(&link.client_key_pem).map_err(|e| e.to_string())?;
     let mut signed = secret.clone();
     signed.extend_from_slice(&SigningKey::<Sha256>::new(private).sign(&secret).to_vec());
-    let _ = updates.send(Update::PairProgress("Step 4/5: authorizing Luma…".into()));
+    let _ = updates.send(Update::PairProgress("Step 4/5: authorizing Foyer…".into()));
     phase(
         &link,
         4,
@@ -1461,7 +1461,7 @@ fn load_cached(root: &Path, uuid: &str) -> (Vec<StackItem>, Vec<Game>) {
 }
 fn fetch(link: &MoonlightLink, root: &Path) -> Result<(Vec<StackItem>, Vec<Game>), String> {
     if !link.paired {
-        return Err("Luma is not paired with Sunshine".into());
+        return Err("Foyer is not paired with Sunshine".into());
     }
     let raw = https(
         link,

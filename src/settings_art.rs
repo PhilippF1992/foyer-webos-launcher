@@ -901,7 +901,7 @@ fn system(p: &mut Pen, state: &State, assets: &Assets, t: f64) {
     // Version and root badges share one width.
     let style = p.style(22., 700, false);
     let root = state.root.is_some();
-    let version = format!("Luma {}", assets.version.trim());
+    let version = format!("Foyer {}", assets.version.trim());
     let badges = [version.as_str(), if root { "Root" } else { "No root" }];
     for (i, label) in badges.iter().enumerate() {
         let x = 110. + 216. * i as f32;

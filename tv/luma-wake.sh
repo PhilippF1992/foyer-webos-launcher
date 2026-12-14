@@ -1,9 +1,9 @@
 #!/bin/sh
-# Luma on wake. Quick Start+ resumes the TV without booting, so
+# Foyer on wake. Quick Start+ resumes the TV without booting, so
 # 70-luma-autostart never runs after the power button. This watches the
-# power state and opens Luma each time the TV comes back to Active.
+# power state and opens Foyer each time the TV comes back to Active.
 # LG system apps are not changed.
-# Installed and switched by Luma Settings › System › Root features.
+# Installed and switched by Foyer Settings › System › Root features.
 # Disable: touch /var/lib/webosbrew/foyer-autostart-disabled
 if [ -z "$LUMA_WAKE_CHILD" ]; then
   LUMA_WAKE_CHILD=1 nohup "$0" > /tmp/foyer-wake.log 2>&1 < /dev/null &
@@ -33,7 +33,7 @@ open_luma() {
 }
 
 # Resume reports "Prepare Resume", "LastInput Ready", "Screen On" (onOff on)
-# about four seconds before "Active"; open Luma at the first of them.
+# about four seconds before "Active"; open Foyer at the first of them.
 while true; do
   armed=1
   luna-send -i luna://com.webos.service.tvpower/power/getPowerState '{"subscribe":true}' |

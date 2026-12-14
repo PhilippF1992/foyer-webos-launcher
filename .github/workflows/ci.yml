@@ -145,5 +145,5 @@ jobs:
             gh release create "$RELEASE_TAG" "${files[@]}" \
               --target "$COMMIT_SHA" \
               --generate-notes \
-              --title "Luma ${RELEASE_TAG#v}"
+              --title "Foyer ${RELEASE_TAG#v}"
           fi

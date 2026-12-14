@@ -28,11 +28,11 @@
     "pt": "Ajustes"
   },
   "settingsRegion": {
-    "en": "Luma settings",
-    "de": "Luma-Einstellungen",
-    "es": "Ajustes de Luma",
-    "zh": "Luma 设置",
-    "pt": "Ajustes do Luma"
+    "en": "Foyer settings",
+    "de": "Foyer-Einstellungen",
+    "es": "Ajustes de Foyer",
+    "zh": "Foyer 设置",
+    "pt": "Ajustes do Foyer"
   },
   "mainNavigation": {
     "en": "Main navigation",
@@ -1106,10 +1106,10 @@
     "pt": "Card de teste para rolagem; não abre nenhum app."
   },
   "appsRetryHint": {
-    "en": "Luma will try again on its own.",
-    "de": "Luma versucht es gleich selbst noch einmal.",
-    "es": "Luma lo volverá a intentar sola.",
-    "zh": "Luma 会自动重试。",
-    "pt": "A Luma vai tentar de novo sozinha."
+    "en": "Foyer will try again on its own.",
+    "de": "Foyer versucht es gleich selbst noch einmal.",
+    "es": "Foyer lo volverá a intentar solo.",
+    "zh": "Foyer 会自动重试。",
+    "pt": "O Foyer vai tentar de novo sozinho."
   }
 }

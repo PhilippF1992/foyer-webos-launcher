@@ -4004,7 +4004,7 @@ impl State {
                                 }
                             }
                             self.moonlight_games.clear();
-                            self.moonlight_status = Some("Luma unpaired".into());
+                            self.moonlight_status = Some("Foyer unpaired".into());
                         }
                         6 => {
                             self.preferences.stacks.remove(i);
