@@ -1964,6 +1964,68 @@ mod tests {
         assert!(state.preferences.games.played.is_empty());
     }
     #[test]
+    fn a_waiting_play_never_opens_another_streaming_app() {
+        use crate::state::State;
+        // Play with Moonlight while the PC sleeps, then the user switches to Nightjar.
+        let mut state = State::new(crate::model::Preferences::default());
+        state.preferences.moonlight.paired = true;
+        state.moonlight_pending = Some((StreamClient::Moonlight, 7));
+        state.moonlight_status = Some("Waking PC…".into());
+        state.cycle_stream_client();
+        assert_eq!(state.preferences.stream_client, StreamClient::Nightjar);
+        assert_eq!(state.moonlight_pending, None);
+        assert_eq!(state.moonlight_status, None);
+        // The PC comes online: neither app is opened by the stale request.
+        assert_eq!(state.take_pending_play(), None);
+        assert_eq!(state.stream_launched, None);
+        assert!(!state.stream_return_check());
+        // Even a request that survived the switch is dropped for the wrong app.
+        state.moonlight_pending = Some((StreamClient::Moonlight, 7));
+        assert_eq!(state.take_pending_play(), None);
+        assert_eq!(state.moonlight_pending, None);
+        // A request made for the chosen app still launches it, once.
+        state.moonlight_pending = Some((StreamClient::Nightjar, 9));
+        assert_eq!(state.take_pending_play(), Some(9));
+        assert_eq!(state.take_pending_play(), None);
+        // Switching back and forth without a request leaves other status alone.
+        state.moonlight_status = Some("Closing the game…".into());
+        state.cycle_stream_client();
+        assert_eq!(state.moonlight_status.as_deref(), Some("Closing the game…"));
+    }
+    #[test]
+    fn a_waiting_play_keeps_launching_its_own_app() {
+        use crate::state::State;
+        let mut state = State::new(crate::model::Preferences::default());
+        state.moonlight_pending = Some((StreamClient::Moonlight, 7));
+        assert_eq!(state.take_pending_play(), Some(7));
+        assert_eq!(state.moonlight_pending, None);
+    }
+    #[test]
+    fn only_a_moonlight_stream_triggers_luma_s_return_check() {
+        use crate::state::State;
+        let mut state = State::new(crate::model::Preferences::default());
+        // Nothing launched, or not paired: never check.
+        assert!(!state.stream_return_check());
+        state.begin_stream(StreamClient::Moonlight);
+        assert!(state.launching);
+        assert!(!state.stream_return_check(), "not paired");
+        state.preferences.moonlight.paired = true;
+        assert!(state.stream_return_check());
+        // Nightjar streams a host of its own: its return must not resume or
+        // close a game that happens to run on Luma's PC.
+        state.begin_stream(StreamClient::Nightjar);
+        assert!(!state.stream_return_check());
+        // The remembered app counts, not the current setting.
+        state.begin_stream(StreamClient::Moonlight);
+        state.preferences.stream_client = StreamClient::Nightjar;
+        assert!(state.stream_return_check());
+        state.begin_stream(StreamClient::Nightjar);
+        state.preferences.stream_client = StreamClient::Moonlight;
+        assert!(!state.stream_return_check());
+        state.stream_launched = None;
+        assert!(!state.stream_return_check());
+    }
+    #[test]
     fn nightjar_apps_are_gaming() {
         let app = crate::model::App::new("com.butterpollo.nightjar", "Nightjar");
         assert_eq!(app.category, "Gaming");

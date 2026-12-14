@@ -480,9 +480,11 @@ pub struct State {
     pub moonlight_items: Vec<crate::stacks::StackItem>,
     /// Steam store details per Apollo app id, filled in the background.
     pub game_info: std::collections::HashMap<i64, crate::steam::GameInfo>,
-    pub moonlight_pending: Option<i64>,
-    /// Luma started a Moonlight stream; on return ask Apollo whether it still runs.
-    pub moonlight_launched: bool,
+    /// A Play that waits for the PC to wake, with the client it was made for.
+    pub moonlight_pending: Option<(crate::moonlight::StreamClient, i64)>,
+    /// The streaming app Luma last opened. Only a client Luma talks to the host
+    /// for (Moonlight) is asked on return whether its game still runs.
+    pub stream_launched: Option<crate::moonlight::StreamClient>,
     pub game: Option<GameCard>,
     /// The game card fading out after Close/Back, as on the movie card.
     pub game_closing: Option<(Box<GameCard>, Instant)>,
@@ -687,7 +689,7 @@ impl State {
             moonlight_items: Vec::new(),
             game_info: Default::default(),
             moonlight_pending: None,
-            moonlight_launched: false,
+            stream_launched: None,
             game: None,
             game_closing: None,
             album: None,
@@ -1080,6 +1082,36 @@ impl State {
     }
     pub fn stop_kinetic(&mut self) {
         self.kinetic_velocity = 0.;
+    }
+    /// Switch the streaming app. A Play still waiting for the PC was made for
+    /// the old app and must not open the new one.
+    pub fn cycle_stream_client(&mut self) {
+        self.preferences.stream_client = self.preferences.stream_client.next();
+        if self.moonlight_pending.take().is_some()
+            && self.moonlight_status.as_deref() == Some("Waking PC…")
+        {
+            self.moonlight_status = None;
+        }
+    }
+    /// Luma is opening `client`: remember it for the return check.
+    pub fn begin_stream(&mut self, client: crate::moonlight::StreamClient) {
+        self.launching = true;
+        self.stream_launched = Some(client);
+    }
+    /// The PC is awake: the game of a waiting Play, if its app is still the
+    /// chosen one.
+    pub fn take_pending_play(&mut self) -> Option<i64> {
+        let (client, id) = self.moonlight_pending.take()?;
+        (client == self.preferences.stream_client).then_some(id)
+    }
+    /// Back from a stream: only ask Luma's own paired PC whether a game still
+    /// runs when the app opened was one Luma sent to that host. Nightjar picks
+    /// its own host, so a game running on Luma's PC is none of its business.
+    pub fn stream_return_check(&self) -> bool {
+        self.preferences.moonlight.paired
+            && self
+                .stream_launched
+                .is_some_and(crate::moonlight::StreamClient::takes_game)
     }
     /// Close the game card: focus goes back to its Home card, which has not
     /// moved, and the card fades out over it.
@@ -3713,7 +3745,7 @@ impl State {
                     return vec![];
                 }
                 if i == self.moonlight_hosts.len() + 2 {
-                    self.preferences.stream_client = self.preferences.stream_client.next();
+                    self.cycle_stream_client();
                     return vec![Effect::Save];
                 }
                 self.moonlight_hosts.clear();
@@ -3871,7 +3903,7 @@ impl State {
                     // Games have one more row, "Streaming app", before Unpair.
                     let games = self.preferences.stacks[i].source == "moonlight";
                     if games && option == 5 {
-                        self.preferences.stream_client = self.preferences.stream_client.next();
+                        self.cycle_stream_client();
                         return vec![Effect::Save];
                     }
                     let option = if games && option > 5 {

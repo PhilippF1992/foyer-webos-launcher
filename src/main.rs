@@ -363,8 +363,7 @@ fn effects(
                         .launch_now(state.moonlight_online)
                     {
                         if platform.webos {
-                            state.launching = true;
-                            state.moonlight_launched = true;
+                            state.begin_stream(state.preferences.stream_client);
                             platform.send(Request::MoonlightLaunch(
                                 state.preferences.stream_client,
                                 state.preferences.moonlight.clone(),
@@ -377,7 +376,7 @@ fn effects(
                             ));
                         }
                     } else {
-                        state.moonlight_pending = Some(id);
+                        state.moonlight_pending = Some((state.preferences.stream_client, id));
                         state.moonlight_status = Some("Waking PC…".into());
                         moonlight_service().send(moonlight::Command::WakeAndWait(
                             state.preferences.moonlight.mac.clone(),
@@ -1291,10 +1290,9 @@ fn moonlight_tick(state: &mut State, preferences_path: &std::path::Path, platfor
                 if let Some(game) = state.game.as_mut() {
                     game.online = online;
                 }
-                if online && let Some(id) = state.moonlight_pending.take() {
+                if online && let Some(id) = state.take_pending_play() {
                     if platform.webos {
-                        state.launching = true;
-                        state.moonlight_launched = true;
+                        state.begin_stream(state.preferences.stream_client);
                         platform.send(Request::MoonlightLaunch(
                             state.preferences.stream_client,
                             state.preferences.moonlight.clone(),
@@ -1350,7 +1348,7 @@ fn moonlight_tick(state: &mut State, preferences_path: &std::path::Path, platfor
             }
             moonlight::Update::Running(id) => {
                 if id == 0 {
-                    state.moonlight_launched = false;
+                    state.stream_launched = None;
                     if let Some(game) = state.game.as_mut() {
                         game.running = false;
                     }
@@ -1392,7 +1390,7 @@ fn moonlight_tick(state: &mut State, preferences_path: &std::path::Path, platfor
                 state.moonlight_status = None;
                 match result {
                     Ok(()) => {
-                        state.moonlight_launched = false;
+                        state.stream_launched = None;
                         state.close_game();
                         state.notify(format!(
                             "Game closed on {}",
@@ -3117,7 +3115,7 @@ fn run() -> Result<(), String> {
                         let quit = std::fs::remove_file(pad_watch::FLAG).is_ok();
                         if quit && state.preferences.moonlight.paired {
                             pending.push(Effect::MoonlightQuit);
-                        } else if state.moonlight_launched && state.preferences.moonlight.paired {
+                        } else if state.stream_return_check() {
                             // Back from a stream (Home on the remote): offer Resume / Close game.
                             moonlight_service().send(moonlight::Command::CheckRunning(
                                 state.preferences.moonlight.clone(),
