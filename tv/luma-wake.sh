@@ -4,12 +4,12 @@
 # power state and opens Luma each time the TV comes back to Active.
 # LG system apps are not changed.
 # Installed and switched by Luma Settings › System › Root features.
-# Disable: touch /var/lib/webosbrew/luma-autostart-disabled
+# Disable: touch /var/lib/webosbrew/luma-philippfreese-autostart-disabled
 if [ -z "$LUMA_WAKE_CHILD" ]; then
-  LUMA_WAKE_CHILD=1 nohup "$0" > /tmp/luma-wake.log 2>&1 < /dev/null &
+  LUMA_WAKE_CHILD=1 nohup "$0" > /tmp/luma-philippfreese-wake.log 2>&1 < /dev/null &
   exit 0
 fi
-pidfile=/tmp/luma-wake.pid
+pidfile=/tmp/luma-philippfreese-wake.pid
 if [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
   exit 0
 fi
@@ -17,7 +17,7 @@ echo $$ > "$pidfile"
 app=/media/developer/apps/usr/palm/applications/com.philippfreese.luma/appinfo.json
 
 open_luma() {
-  [ -e /var/lib/webosbrew/luma-autostart-disabled ] && return
+  [ -e /var/lib/webosbrew/luma-philippfreese-autostart-disabled ] && return
   [ -f "$app" ] || return
   for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     # Launch first: right after resume the foreground report can be stale.

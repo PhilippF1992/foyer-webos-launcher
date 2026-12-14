@@ -638,7 +638,7 @@ fn log_view(visible: bool, cameras: &[String]) {
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open("/tmp/luma-ha-view.log")
+        .open(crate::root_paths::HA_VIEW_LOG)
     {
         let _ = writeln!(file, "visible={visible} cameras={}", cameras.join(","));
     }

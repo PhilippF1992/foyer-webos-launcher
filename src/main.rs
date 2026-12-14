@@ -23,6 +23,7 @@ mod player_backend;
 mod plex;
 mod raster;
 mod renderer;
+mod root_paths;
 #[path = "scroll-preview.rs"]
 mod scroll_preview;
 mod smart_home;
