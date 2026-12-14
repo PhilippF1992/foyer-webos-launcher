@@ -1,6 +1,6 @@
 {
   "id": "com.philippfreese.foyer",
-  "version": "2.2.160",
+  "version": "0.1.0",
   "vendor": "Foyer",
   "type": "native",
   "main": "luma",

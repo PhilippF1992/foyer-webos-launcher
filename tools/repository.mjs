@@ -2,7 +2,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-const root = path.resolve(import.meta.dirname, '..');
+// REPOSITORY_ROOT lets the release tests run this script against a fixture tree.
+const root = process.env.REPOSITORY_ROOT
+  ? path.resolve(process.env.REPOSITORY_ROOT)
+  : path.resolve(import.meta.dirname, '..');
 const manifest = JSON.parse(await fs.readFile(path.join(root, 'appinfo.json'), 'utf8'));
 const pkg = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
 if (!/^\d+\.\d+\.\d+$/.test(manifest.version) || pkg.version !== manifest.version)
@@ -17,7 +20,9 @@ if (requestedTag && requestedTag !== tag)
 const repository = process.env.GITHUB_REPOSITORY || 'PhilippF1992/foyer-webos-launcher';
 if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid GitHub repository name.');
 const sourceUrl = `https://github.com/${repository}`;
-const releaseUrl = `${sourceUrl}/releases/latest/download`;
+// Per-release assets are pinned to this release's tag so an installed or older feed never
+// points at a newer release. Only repo.json itself is fetched from /releases/latest/download.
+const releaseUrl = `${sourceUrl}/releases/download/${tag}`;
 const filename = `${manifest.id}_${manifest.version}_arm.ipk`;
 const output = path.join(root, 'dist');
 const bytes = await fs.readFile(path.join(output, filename));
