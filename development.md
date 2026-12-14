@@ -390,6 +390,26 @@ initialized from normal choices once. Favoriting test cards exercises long Home 
 changing normal favorites. Ctrl+C then a normal launch restores real inventory/preferences.
 The placeholder cards are never a fallback for an inventory failure.
 
+## Root helper files
+
+Settings › Root features runs fixed shell commands through Homebrew Channel's elevated `exec`
+service. Their files live outside `/media/developer/<appid>/`, so each name carries a per-app
+suffix (`philippfreese`) defined once in `src/root_paths.rs`; `tv/luma-wake.sh` repeats the same
+names and a unit test keeps both in step. A build with another app ID can then coexist with the
+upstream one without sharing a boot hook, flag, PID file or log:
+
+| Purpose                 | Upstream (`com.denisefremov.luma`, never touched by this build) | This build                                                 |
+| ----------------------- | --------------------------------------------------------------- | ---------------------------------------------------------- |
+| Wake boot hook          | `/var/lib/webosbrew/init.d/71-luma-wake`                        | `/var/lib/webosbrew/init.d/71-luma-philippfreese-wake`     |
+| Wake disable flag       | `/var/lib/webosbrew/luma-autostart-disabled`                    | `/var/lib/webosbrew/luma-philippfreese-autostart-disabled` |
+| Wake watcher PID / log  | `/tmp/luma-wake.pid`, `/tmp/luma-wake.log`                      | `/tmp/luma-philippfreese-wake.pid`, `…-wake.log`           |
+| Pad watcher PID / log   | `/tmp/luma-pad-watch.pid`, `/tmp/luma-pad-watch.log`            | `/tmp/luma-philippfreese-pad-watch.pid`, `…-pad-watch.log` |
+| Home Assistant view log | `/tmp/luma-ha-view.log`                                         | `/tmp/luma-philippfreese-ha-view.log`                      |
+
+This build never reads, writes, kills or removes the upstream names. The suffix is a compile-time
+literal, so no input reaches the root commands. If both apps have Wake enabled, both hooks launch
+their own app on wake; turn Wake off in one of them.
+
 ## Storage, weather and languages
 
 TV preferences live in an app-owned persistent directory outside the installed executable's
