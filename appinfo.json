@@ -1,10 +1,10 @@
 {
-  "id": "com.philippfreese.luma",
+  "id": "com.philippfreese.foyer",
   "version": "2.2.160",
-  "vendor": "Luma",
+  "vendor": "Foyer",
   "type": "native",
   "main": "luma",
-  "title": "Luma",
+  "title": "Foyer",
   "icon": "app-icon.png",
   "largeIcon": "app-icon-large.png",
   "appDescription": "A native, remote-first webOS launcher with customizable home screens, media, games, widgets, and wallpapers.",

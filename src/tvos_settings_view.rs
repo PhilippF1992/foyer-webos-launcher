@@ -1732,7 +1732,7 @@ fn moonlight_steps(out: &mut Scene, state: &State) {
         } else {
             format!("2. Open {name} and pair it with your PC")
         },
-        "3. Come back and pair Luma too. The PC asks for a second PIN".to_owned(),
+        "3. Come back and pair Foyer too. The PC asks for a second PIN".to_owned(),
     ];
     let line = 44.;
     let x = RIGHT + S32;
@@ -1791,7 +1791,7 @@ fn moonlight_pin(out: &mut Scene, state: &State, assets: &Assets) {
         assets,
         &format!("Pair with {name}"),
         &format!(
-            "Luma pairs separately from the {} app",
+            "Foyer pairs separately from the {} app",
             state.preferences.stream_client.label()
         ),
     );
@@ -1812,7 +1812,7 @@ fn moonlight_pin(out: &mut Scene, state: &State, assets: &Assets) {
         true,
     );
     let ip = host.map(|h| h.address.as_str()).unwrap_or("your PC");
-    let instructions = format!("Open https://{ip}:47990  ›  PIN, device name Luma");
+    let instructions = format!("Open https://{ip}:47990  ›  PIN, device name Foyer");
     let instruction_y = block_y + 76. + S16;
     out.text(
         trunc(assets, &instructions, text(25., 500, 0.), WIDTH - 2. * S32),
@@ -2024,7 +2024,7 @@ fn jellyfin_link(out: &mut Scene, state: &State, assets: &Assets) {
             );
         }
         out.text(
-            "Scan the QR, or open Jellyfin › Profile › Quick Connect\nand enter this code. Luma signs in by itself.",
+            "Scan the QR, or open Jellyfin › Profile › Quick Connect\nand enter this code. Foyer signs in by itself.",
             Rect::new(x, group_y + tile_h + S24, w, 76.),
             text(25., 500, 0.).leading(1.5),
             c(0xffffff, 0.78),
@@ -2258,7 +2258,7 @@ fn stack_config(out: &mut Scene, state: &State, assets: &Assets, i: usize) {
             if jellyfin {
                 ("Sign out", Some(account.as_str()), false)
             } else {
-                ("Unpair Luma", Some("Delete Luma credentials"), false)
+                ("Unpair Foyer", Some("Delete Foyer credentials"), false)
             },
             ("Remove", None, false),
         ];

@@ -1,14 +1,20 @@
-# Luma: LG webOS TV Launcher
+# Foyer: LG webOS TV Launcher
+
+**Foyer: a fork of [Luma](https://github.com/funnymataleao/luma-webos-launcher) by Denis Efremov (MIT).**
 
 **A fast, remote-first launcher and home screen for LG webOS TVs, with an Apple TV feel.**
 
-Luma replaces the cluttered LG Home with one calm screen: your favorite apps, live video wallpapers, widgets, your Jellyfin library, your PC games over Moonlight and your Home Assistant devices. It's a native Rust app drawn with OpenGL ES, so it stays smooth on TV hardware.
+Foyer replaces the cluttered LG Home with one calm screen: your favorite apps, live video wallpapers, widgets, your Jellyfin library, your PC games over Moonlight and your Home Assistant devices. It's a native Rust app drawn with OpenGL ES, so it stays smooth on TV hardware.
 
 Free and open source (MIT). Fork it, change it, ship it.
 
-<a href="https://github.com/funnymataleao/luma-webos-launcher/releases/download/v2.2.160/Luma-promo.mp4"><img src="docs/promo-preview.webp" width="100%" alt="Luma promo video"></a>
+## Fork notice
 
-▶ [Watch the full promo video (1 min)](https://github.com/funnymataleao/luma-webos-launcher/releases/download/v2.2.160/Luma-promo.mp4)
+Foyer is a personal fork of [Luma](https://github.com/funnymataleao/luma-webos-launcher) for rooted LG webOS TVs. It installs as `com.philippfreese.foyer` (with the companion apps `com.philippfreese.foyer.player` and `com.philippfreese.foyer.aerials`), so it sits next to upstream Luma without sharing its data directory, boot hook or log files. Compared with upstream it adds a fix for Home Assistant compressed entity updates, coalesced Home Assistant updates on busy homes, a Nightjar streaming client option, namespaced root helper files and a new name and logo. Everything else comes from Luma; see [Credits](#credits).
+
+<a href="https://github.com/funnymataleao/luma-webos-launcher/releases/download/v2.2.160/Luma-promo.mp4"><img src="docs/promo-preview.webp" width="100%" alt="Luma promo video (upstream)"></a>
+
+▶ [Watch the upstream Luma promo video (1 min)](https://github.com/funnymataleao/luma-webos-launcher/releases/download/v2.2.160/Luma-promo.mp4)
 
 ![Home](docs/screenshots/home.jpg)
 
@@ -32,7 +38,7 @@ Free and open source (MIT). Fork it, change it, ship it.
 
 - Sign in with a code or a QR code on your phone: no typing with the remote.
 - Movie and series pages with backdrop, cast, seasons, episodes and "More like this".
-- A built-in HTML5 player (`com.philippfreese.luma.player`) with audio and subtitle track selection, quality and seek previews. Playback progress syncs back to your server.
+- A built-in HTML5 player (`com.philippfreese.foyer.player`) with audio and subtitle track selection, quality and seek previews. Playback progress syncs back to your server.
 - Music: albums, songs and a now-playing screen.
 - Plex support is new and less tested than Jellyfin.
 
@@ -128,9 +134,9 @@ Free and open source (MIT). Fork it, change it, ship it.
   </tr>
 </table>
 
-## Support Luma
+## Support the original Luma
 
-Luma is built and maintained by one person in their free time. It's free and will stay free. Donations decide how much time goes into it: they keep updates coming, pay for test hardware and move the roadmap forward (Plex, more TV models, new widgets). If Luma makes your TV better, a coffee helps keep it alive.
+Luma is built and maintained by one person in their free time. It's free and will stay free. Donations decide how much time goes into it: they keep updates coming, pay for test hardware and move the roadmap forward (Plex, more TV models, new widgets). If Luma makes your TV better, a coffee helps keep it alive. These links go to the original author; Foyer itself takes no donations.
 
 Made by [Denis Efremov](https://denisefremov.com), an interface designer with 16+ years of experience and the maker of Luma and Rift, two free open-source launchers. Read the design story in the [Luma case study](https://denisefremov.com/work/luma.html).
 
@@ -141,17 +147,17 @@ Made by [Denis Efremov](https://denisefremov.com), an interface designer with 16
 
 ## Root features
 
-Luma runs as a normal app without root. On a rooted TV (Homebrew Channel, elevated), **Settings › System › Root features** appears with extras:
+Foyer runs as a normal app without root. On a rooted TV (Homebrew Channel, elevated), **Settings › System › Root features** appears with extras:
 
 | Feature                                                    | Without root | With root       |
 | ---------------------------------------------------------- | ------------ | --------------- |
-| Open Luma when the TV turns on                             | —            | ✓               |
-| Turn LG Home "Auto Launch" off from Luma                   | —            | ✓               |
+| Open Foyer when the TV turns on                            | —            | ✓               |
+| Turn LG Home "Auto Launch" off from Foyer                  | —            | ✓               |
 | Leave a Moonlight stream with Start + Select pressed twice | —            | ✓               |
 | Full app and HDMI input list, app icons                    | basic        | ✓ more reliable |
 | Detect whether an HDMI input has a signal                  | —            | ✓               |
 
-Without root the Root features section is hidden, and Luma never tries to change system files.
+Without root the Root features section is hidden, and Foyer never tries to change system files.
 
 ## Install
 
@@ -160,18 +166,18 @@ Without root the Root features section is hidden, and Luma never tries to change
 Add this repository in Homebrew Channel › Settings › Repositories:
 
 ```text
-https://github.com/funnymataleao/luma-webos-launcher/releases/latest/download/repo.json
+https://github.com/PhilippF1992/foyer-webos-launcher/releases/latest/download/repo.json
 ```
 
-Then install **Luma** and **Luma Player** from the list. The companion player is required for Jellyfin and Plex video playback.
+Then install **Foyer** and **Foyer Player** from the list. The companion player is required for Jellyfin and Plex video playback.
 
 ### Manual (IPK)
 
-Download `com.philippfreese.luma_2.2.160_arm.ipk` from [Releases](../../releases/latest) and install it with
+Download `com.philippfreese.foyer_2.2.160_arm.ipk` from [Releases](../../releases/latest) and install it with
 [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) or `ares-install`.
-To play Jellyfin and Plex videos, also install `com.philippfreese.luma.player_0.0.11_all.ipk` from the same release.
+To play Jellyfin and Plex videos, also install `com.philippfreese.foyer.player_0.0.11_all.ipk` from the same release.
 
-To use Moonlight (or Nightjar), install it for webOS and pair it with your PC first, then open Luma.
+To use Moonlight (or Nightjar), install it for webOS and pair it with your PC first, then open Foyer.
 
 ## Build from source
 
@@ -219,11 +225,11 @@ Tests: `pnpm test`. Lint and format: `pnpm check`, `pnpm format`. More in [devel
 ## Fonts and assets
 
 All bundled fonts are under the SIL Open Font License; each font ships with its `OFL.txt`. See [assets.md](assets.md) for wallpapers, icons and their licenses.
-Brand logos belong to their owners. Luma is not affiliated with LG, Apple, Amazon, Valve, Jellyfin, Plex or Home Assistant.
+Brand logos belong to their owners. Foyer and Luma are not affiliated with LG, Apple, Amazon, Valve, Jellyfin, Plex or Home Assistant.
 
 ## Credits
 
-Luma started as a fork of **[ecklf/lg-luma](https://github.com/ecklf/lg-luma)** by ecklf and contributors. Thank you for the native renderer, the build pipeline and the original idea.
+Foyer is a fork of **[Luma](https://github.com/funnymataleao/luma-webos-launcher)** by Denis Efremov, which in turn started as a fork of **[ecklf/lg-luma](https://github.com/ecklf/lg-luma)** by ecklf and contributors. Thank you to both for the native renderer, the build pipeline and the original idea.
 
 Also thanks to [webOS Homebrew](https://www.webosbrew.org/), [Moonlight](https://moonlight-stream.org/), [Sunshine](https://github.com/LizardByte/Sunshine) / [Apollo](https://github.com/ClassicOldSong/Apollo), [Jellyfin](https://jellyfin.org/) and [Home Assistant](https://www.home-assistant.io/).
 
@@ -233,4 +239,4 @@ Most of the code in this fork was written with AI coding assistants (Claude Code
 
 ## License
 
-[MIT](license). Original copyright © 2026 Luma contributors.
+[MIT](license). Original copyright © 2026 Luma contributors; Foyer changes © 2026 Philipp Freese.

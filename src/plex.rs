@@ -162,12 +162,12 @@ fn request<B>(
 ) -> ureq::RequestBuilder<B> {
     let builder = builder
         .header("Accept", "application/json")
-        .header("X-Plex-Product", "Luma")
+        .header("X-Plex-Product", "Foyer")
         .header("X-Plex-Version", env!("CARGO_PKG_VERSION"))
         .header("X-Plex-Client-Identifier", client_id)
         .header("X-Plex-Platform", "webOS")
         .header("X-Plex-Device", "LG TV")
-        .header("X-Plex-Device-Name", "Luma");
+        .header("X-Plex-Device-Name", "Foyer");
     if token.is_empty() {
         builder
     } else {
@@ -208,7 +208,7 @@ fn metadata(value: Option<Value>) -> Vec<Value> {
 fn auth_url(client_id: &str, code: &str) -> String {
     format!(
         "https://app.plex.tv/auth#?clientID={client_id}&code={code}\
-         &context%5Bdevice%5D%5Bproduct%5D=Luma"
+         &context%5Bdevice%5D%5Bproduct%5D=Foyer"
     )
 }
 
@@ -727,7 +727,7 @@ fn hls_url(link: &PlexLink, key: &str, session: &str) -> String {
          &protocol=hls&fastSeek=1&directPlay=0&directStream=1&directStreamAudio=1\
          &videoQuality=100&maxVideoBitrate=120000&videoResolution=3840x2160\
          &session={session}&X-Plex-Session-Identifier={session}&X-Plex-Client-Identifier={}\
-         &X-Plex-Product=Luma&X-Plex-Platform=Chrome&X-Plex-Token={}",
+         &X-Plex-Product=Foyer&X-Plex-Platform=Chrome&X-Plex-Token={}",
         link.server_uri, link.client_id, link.server_token
     )
 }

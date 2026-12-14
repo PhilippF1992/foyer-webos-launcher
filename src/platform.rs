@@ -9,7 +9,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::{collections::HashSet, sync::mpsc, thread};
 
-pub const APP_ID: &str = "com.philippfreese.luma";
+pub const APP_ID: &str = "com.philippfreese.foyer";
 pub const HOME_ID: &str = "com.webos.app.home";
 
 pub fn redirect_to_home() -> Result<bool, String> {
@@ -182,8 +182,8 @@ impl Platform {
 }
 
 /// Luma's own player: a small web app around the TV's web video element.
-pub const WEB_PLAYER_ID: &str = "com.philippfreese.luma.player";
-pub const INSTALL_PLAYER_MESSAGE: &str = "Install Luma Player from Homebrew Channel";
+pub const WEB_PLAYER_ID: &str = "com.philippfreese.foyer.player";
+pub const INSTALL_PLAYER_MESSAGE: &str = "Install Foyer Player from Homebrew Channel";
 
 // webOS versions use slightly different texts for unknown application IDs.
 fn player_not_installed(error: &str) -> bool {
@@ -401,7 +401,7 @@ pub fn root_features_command(change: Option<RootSet>) -> String {
     };
     // Gamepad watcher for a double Start+Select during a stream (pad_watch).
     // Restarted when Luma was updated, so it always runs the current binary.
-    let bin = "/media/developer/apps/usr/palm/applications/com.philippfreese.luma/luma";
+    let bin = "/media/developer/apps/usr/palm/applications/com.philippfreese.foyer/luma";
     let pid = PAD_WATCH_PID;
     let pad = format!(
         "p=$(cat {pid} 2>/dev/null); if [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null; then \
@@ -528,7 +528,6 @@ pub fn normalize_apps(raw: &Value) -> Result<Vec<App>, String> {
         let live = id == "com.webos.app.livetv";
         let visible = entry.get("visible");
         if id == APP_ID
-            || id == "com.philippfreese.luma"
             || id == "com.luma.native"
             || id == "com.luma.launcher"
             || id == "com.luma.launcher.native"

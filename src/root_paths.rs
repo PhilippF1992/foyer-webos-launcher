@@ -1,39 +1,34 @@
-//! File names Luma uses as root (Homebrew Channel exec) or in `/tmp`. They live
+//! File names Foyer uses as root (Homebrew Channel exec) or in `/tmp`. They live
 //! outside the app's own `/media/developer/<app id>` directory, so every name
-//! carries the per-app suffix below and two builds with different app IDs
-//! (upstream `com.denisefremov.luma`, this fork) never share a boot hook, flag,
-//! PID file or log.
+//! carries the `foyer-` prefix, so builds with other app IDs (upstream
+//! `com.denisefremov.luma` and the earlier build of this fork) never share a
+//! boot hook, flag, PID file or log with this one.
 //!
-//! The legacy upstream names (`71-luma-wake`, `luma-autostart-disabled`,
+//! The legacy names of both (`71-luma-wake`, `luma-autostart-disabled`,
 //! `luma-wake.pid`, `luma-pad-watch.pid`, `luma-pad-watch.log`,
-//! `luma-ha-view.log`) must never be read, written, killed or removed here.
-//! The suffix is a compile-time literal, so it is safe inside root shell
-//! commands. `tv/luma-wake.sh` repeats the same names; a test keeps them equal.
-
-macro_rules! slug {
-    () => {
-        "philippfreese"
-    };
-}
+//! `luma-ha-view.log` and the `luma-philippfreese-*` variants) must never be
+//! read, written, killed or removed here. All names are compile-time literals,
+//! so they are safe inside root shell commands. `tv/luma-wake.sh` repeats the
+//! same names; a test keeps them equal.
 
 /// Boot hook that watches for TV wake (written by Settings › Root features).
-pub const WAKE_SCRIPT: &str = concat!("/var/lib/webosbrew/init.d/71-luma-", slug!(), "-wake");
+pub const WAKE_SCRIPT: &str = "/var/lib/webosbrew/init.d/71-foyer-wake";
 /// Flag file: its presence switches the wake hook off.
-pub const WAKE_OFF: &str = concat!("/var/lib/webosbrew/luma-", slug!(), "-autostart-disabled");
-pub const WAKE_PID: &str = concat!("/tmp/luma-", slug!(), "-wake.pid");
-pub const PAD_WATCH_PID: &str = concat!("/tmp/luma-", slug!(), "-pad-watch.pid");
-pub const PAD_WATCH_LOG: &str = concat!("/tmp/luma-", slug!(), "-pad-watch.log");
-pub const HA_VIEW_LOG: &str = concat!("/tmp/luma-", slug!(), "-ha-view.log");
+pub const WAKE_OFF: &str = "/var/lib/webosbrew/foyer-autostart-disabled";
+pub const WAKE_PID: &str = "/tmp/foyer-wake.pid";
+pub const PAD_WATCH_PID: &str = "/tmp/foyer-pad-watch.pid";
+pub const PAD_WATCH_LOG: &str = "/tmp/foyer-pad-watch.log";
+pub const HA_VIEW_LOG: &str = "/tmp/foyer-ha-view.log";
 /// The wake hook's own log is written by `tv/luma-wake.sh` only.
 #[cfg(test)]
-const WAKE_LOG: &str = concat!("/tmp/luma-", slug!(), "-wake.log");
+const WAKE_LOG: &str = "/tmp/foyer-wake.log";
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const SLUG: &str = slug!();
-    const LEGACY: [&str; 7] = [
+    const LEGACY: [&str; 14] = [
+        // Upstream Luma (com.denisefremov.luma).
         "/var/lib/webosbrew/init.d/71-luma-wake",
         "/var/lib/webosbrew/luma-autostart-disabled",
         "/tmp/luma-wake.pid",
@@ -41,6 +36,14 @@ mod tests {
         "/tmp/luma-pad-watch.pid",
         "/tmp/luma-pad-watch.log",
         "/tmp/luma-ha-view.log",
+        // Earlier build of this fork.
+        "/var/lib/webosbrew/init.d/71-luma-philippfreese-wake",
+        "/var/lib/webosbrew/luma-philippfreese-autostart-disabled",
+        "/tmp/luma-philippfreese-wake.pid",
+        "/tmp/luma-philippfreese-wake.log",
+        "/tmp/luma-philippfreese-pad-watch.pid",
+        "/tmp/luma-philippfreese-pad-watch.log",
+        "/tmp/luma-philippfreese-ha-view.log",
     ];
 
     fn all() -> [&'static str; 7] {
@@ -56,15 +59,18 @@ mod tests {
     }
 
     #[test]
-    fn slug_matches_app_id() {
-        assert_eq!(crate::platform::APP_ID, format!("com.{SLUG}.luma"));
-        assert!(SLUG.chars().all(|c| c.is_ascii_lowercase()));
+    fn root_paths_belong_to_the_app_id() {
+        assert_eq!(crate::platform::APP_ID, "com.philippfreese.foyer");
+        assert_eq!(
+            crate::platform::WEB_PLAYER_ID,
+            "com.philippfreese.foyer.player"
+        );
     }
 
     #[test]
     fn root_paths_are_namespaced_and_never_legacy() {
         for path in all() {
-            assert!(path.contains(&format!("luma-{SLUG}-")), "{path}");
+            assert!(path.contains("foyer-"), "{path}");
             assert!(!LEGACY.contains(&path), "{path}");
         }
     }

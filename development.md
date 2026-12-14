@@ -1,4 +1,4 @@
-# Luma development
+# Foyer development
 
 ## Layout
 
@@ -18,7 +18,7 @@ dist/                        Generated ARM IPK, checksum and Homebrew feed
 
 React, JSX, Vite, browser tests and web rendering are no longer part of the project. Node/pnpm
 remain build/deployment tools for Sharp, the webOS CLI and formatting/linting. The installed app
-is the Rust executable `luma`, with app ID `com.philippfreese.luma`.
+is the Rust executable `luma`, with app ID `com.philippfreese.foyer`.
 
 ## Toolchain and commands
 
@@ -202,7 +202,7 @@ The gallery also runs as part of `pnpm test:smoke`. Asset source/licence details
 
 Live TV (`com.webos.app.livetv`) and Web Browser (`com.webos.app.browser`) also have dedicated
 SVG-backed demo cards: a blue/cyan TV display with a live indicator, and a matching globe with a
-navigation pointer. Both are original Luma vector artwork. The existing card caption remains available when
+navigation pointer. Both are original Foyer vector artwork. The existing card caption remains available when
 names are visible. `Brand::artwork_size()` sets optical sizing per brand, keeping heavy wordmarks
 such as Hulu, Joyn and Plex closer to the visual weight of Apple TV, YouTube, Das Erste and ARTE.
 
@@ -276,7 +276,7 @@ restarted `surface-manager-daemon.service`. Systemd scheduled restoration after 
 | Visible picture              | Normal             | Flickering lines and corruption |
 
 Restoring the original configuration returned the picture to normal. This was a system compositor
-experiment, not a supported Luma setting or installation procedure.
+experiment, not a supported Foyer setting or installation procedure.
 
 **Mode acceptance, a 4K drawable or screenshot, and even matching 4K framebuffer/plane/CRTC
 dimensions do not prove correct panel presentation.** Check the visible output and use a
@@ -301,7 +301,7 @@ distinguish 1080p graphics from 4K video on UHD TVs. Native media players can ro
 through a separate video plane while drawing their UI at 1080p. For example,
 [PlxNative documents its default 1080p UI drawable](https://github.com/GLinnik21/plx-native/blob/13bed25004df4c89f8bcba9558b571b8ed962bd0/rust-modules/base/src/surface.rs#L10-L25)
 alongside 4K video support. That media path does not demonstrate a usable 4K OpenGL graphics path
-for Luma; bypassing the browser does not by itself reconfigure LG's graphics output pipeline.
+for Foyer; bypassing the browser does not by itself reconfigure LG's graphics output pipeline.
 
 ### Frame profiling
 
@@ -315,13 +315,13 @@ Do not infer 60 fps from a successful VSync request; measure actual TV pacing an
 
 SAM passes launch metadata as a JSON object in `argv[1]`. The CLI skips that object while leaving
 the original process arguments available to SDL/libhelpers. To expose the actual developer-mode
-sandbox's stdout/stderr, close Luma and run in the TV's root SSH shell:
+sandbox's stdout/stderr, close Foyer and run in the TV's root SSH shell:
 
 ```sh
-APP=/media/developer/apps/usr/palm/applications/com.philippfreese.luma
+APP=/media/developer/apps/usr/palm/applications/com.philippfreese.foyer
 XDG_RUNTIME_DIR=/tmp/xdg RUST_BACKTRACE=1 /usr/bin/jailer \
-  -t native_devmode -i com.philippfreese.luma -p "$APP" \
-  "$APP/luma" '{"@system_native_app":true,"nid":"com.philippfreese.luma"}'
+  -t native_devmode -i com.philippfreese.foyer -p "$APP" \
+  "$APP/luma" '{"@system_native_app":true,"nid":"com.philippfreese.foyer"}'
 ```
 
 Startup prints accepted launch parameters, SDL driver, actual sample count, cumulative stage
@@ -361,7 +361,7 @@ proceeds. `n`/`N` or end-of-input cancels, and other input repeats the prompt. T
 
 The native CLI accepts SAM's Home `nid` and gives SDL the matching Home surface identity. The
 executable itself stays at its installed path for LS2 authentication, `$ORIGIN/lib`, asset discovery
-and preference selection. Opening Luma's normal tile while the Home mount is active redirects to
+and preference selection. Opening Foyer's normal tile while the Home mount is active redirects to
 the Home instance. The scripts do not create a browser wrapper or change the package's app ID.
 
 `64-luma-home` reapplies the mount from a detached boot hook. The existing TV Home Auto Launch
@@ -393,21 +393,22 @@ The placeholder cards are never a fallback for an inventory failure.
 ## Root helper files
 
 Settings › Root features runs fixed shell commands through Homebrew Channel's elevated `exec`
-service. Their files live outside `/media/developer/<appid>/`, so each name carries a per-app
-suffix (`philippfreese`) defined once in `src/root_paths.rs`; `tv/luma-wake.sh` repeats the same
-names and a unit test keeps both in step. A build with another app ID can then coexist with the
-upstream one without sharing a boot hook, flag, PID file or log:
+service. Their files live outside `/media/developer/<appid>/`, so each name carries a `foyer-`
+prefix, defined once in `src/root_paths.rs`; `tv/luma-wake.sh` repeats the same names and a unit
+test keeps both in step. Foyer can then coexist with upstream Luma and with the earlier build of
+this fork (`luma-philippfreese-*` names) without sharing a boot hook, flag, PID file or log:
 
-| Purpose                 | Upstream (`com.denisefremov.luma`, never touched by this build) | This build                                                 |
-| ----------------------- | --------------------------------------------------------------- | ---------------------------------------------------------- |
-| Wake boot hook          | `/var/lib/webosbrew/init.d/71-luma-wake`                        | `/var/lib/webosbrew/init.d/71-luma-philippfreese-wake`     |
-| Wake disable flag       | `/var/lib/webosbrew/luma-autostart-disabled`                    | `/var/lib/webosbrew/luma-philippfreese-autostart-disabled` |
-| Wake watcher PID / log  | `/tmp/luma-wake.pid`, `/tmp/luma-wake.log`                      | `/tmp/luma-philippfreese-wake.pid`, `…-wake.log`           |
-| Pad watcher PID / log   | `/tmp/luma-pad-watch.pid`, `/tmp/luma-pad-watch.log`            | `/tmp/luma-philippfreese-pad-watch.pid`, `…-pad-watch.log` |
-| Home Assistant view log | `/tmp/luma-ha-view.log`                                         | `/tmp/luma-philippfreese-ha-view.log`                      |
+| Purpose                 | Upstream Luma (`com.denisefremov.luma`)              | Foyer                                                  |
+| ----------------------- | ---------------------------------------------------- | ------------------------------------------------------ |
+| Wake boot hook          | `/var/lib/webosbrew/init.d/71-luma-wake`             | `/var/lib/webosbrew/init.d/71-foyer-wake`              |
+| Wake disable flag       | `/var/lib/webosbrew/luma-autostart-disabled`         | `/var/lib/webosbrew/foyer-autostart-disabled`          |
+| Wake watcher PID / log  | `/tmp/luma-wake.pid`, `/tmp/luma-wake.log`           | `/tmp/foyer-wake.pid`, `/tmp/foyer-wake.log`           |
+| Pad watcher PID / log   | `/tmp/luma-pad-watch.pid`, `/tmp/luma-pad-watch.log` | `/tmp/foyer-pad-watch.pid`, `/tmp/foyer-pad-watch.log` |
+| Home Assistant view log | `/tmp/luma-ha-view.log`                              | `/tmp/foyer-ha-view.log`                               |
 
-This build never reads, writes, kills or removes the upstream names. The suffix is a compile-time
-literal, so no input reaches the root commands. If both apps have Wake enabled, both hooks launch
+Foyer never reads, writes, kills or removes the upstream names or the earlier fork names
+(the earlier names use `luma-philippfreese-` in place of `foyer-`). The names are compile-time
+literals, so no input reaches the root commands. If both apps have Wake enabled, both hooks launch
 their own app on wake; turn Wake off in one of them.
 
 ## Storage, weather and languages
@@ -443,7 +444,7 @@ runtime font/translation services or telemetry are used. Weather attribution: Op
 
 ## Compatibility
 
-Luma's native startup, rendering and app/input discovery have been verified on rooted webOS 26.
+Foyer's native startup, rendering and app/input discovery have been verified on rooted webOS 26.
 External testing confirms compatibility with webOS 6 and newer. On webOS 26 use elevated Homebrew Channel
 0.8.0-rc1+ for `lunabus.query`. Root SSH execution does not establish the normal jailed caller
 permissions; check TV-menu startup, launching/reopening and remote/pointer behavior manually.
@@ -453,7 +454,7 @@ versions. Its [library guide](https://www.webosbrew.org/develop/guides/library-v
 internal releases to marketing names: 7/22, 8/23, 9/24, 10/25, 11/26. SDL-webOS's newer
 [`2.30.12-webos.6`](https://github.com/webosbrew/SDL-webOS/releases/tag/release-2.30.12-webos.6)
 reports hotplug verification on webOS 3.4, 4 and 10. That is subsystem evidence for a newer
-prerelease than the pinned `.5` library, not a full Luma compatibility guarantee.
+prerelease than the pinned `.5` library, not a full Foyer compatibility guarantee.
 
 ## Checks and CI
 

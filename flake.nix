@@ -1,5 +1,5 @@
 {
-  description = "Luma Rust/SDL2 development and packaging environment";
+  description = "Foyer (a Luma fork) Rust/SDL2 development and packaging environment";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";

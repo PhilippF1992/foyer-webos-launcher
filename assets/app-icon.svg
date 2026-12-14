@@ -1,16 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <defs>
-    <linearGradient id="light" x1="61" y1="24" x2="33" y2="93" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#d7fbff"/>
-      <stop offset=".45" stop-color="#80d9f6"/>
-      <stop offset="1" stop-color="#5d73db"/>
+    <linearGradient id="frame" x1="32" y1="14" x2="98" y2="98" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffd9a0"/>
+      <stop offset=".5" stop-color="#ff9a62"/>
+      <stop offset="1" stop-color="#d4506f"/>
     </linearGradient>
-    <linearGradient id="fold" x1="34" y1="79" x2="99" y2="100" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#8cf0e6"/>
-      <stop offset=".5" stop-color="#48bce5"/>
-      <stop offset="1" stop-color="#7371ec"/>
+    <linearGradient id="glow" x1="64" y1="96" x2="64" y2="38" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff7e2"/>
+      <stop offset=".6" stop-color="#ffe0a8"/>
+      <stop offset="1" stop-color="#ffbf74"/>
+    </linearGradient>
+    <linearGradient id="spill" x1="64" y1="96" x2="64" y2="116" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffedcc" stop-opacity=".95"/>
+      <stop offset=".45" stop-color="#ffcf8a" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#ffb36b" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <path d="M51 24h21L53 75a4 4 0 0 0 4 5h43l-7 20H45C30 100 22 88 27 74l15-41a14 14 0 0 1 9-9Z" fill="url(#light)"/>
-  <path d="M53 75a4 4 0 0 0 4 5h43l-7 20H45c-9 0-16-4-18-10Z" fill="url(#fold)"/>
+  <path fill="url(#spill)" d="M46 96h36l16 20H30Z"/>
+  <path fill="url(#glow)" d="M46 96V54a18 18 0 0 1 36 0v42Z"/>
+  <path fill-rule="evenodd" fill="url(#frame)" d="M30 96V48a34 34 0 0 1 68 0v48ZM48 96h32V54a16 16 0 0 0-32 0Z"/>
 </svg>

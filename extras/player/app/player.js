@@ -16,7 +16,7 @@ window.onerror = (message, source, line) => {
 
 const $ = (id) => document.getElementById(id);
 const video = $('video');
-const LUMA = 'com.philippfreese.luma';
+const LUMA = 'com.philippfreese.foyer';
 const HIDE_MS = 4000;
 const SEEK_STEP = 10;
 const SEEK_SETTLE_MS = 450;
@@ -524,7 +524,7 @@ function report(event, done) {
       `${r.base}/:/timeline?ratingKey=${r.item}&key=%2Flibrary%2Fmetadata%2F${r.item}&state=${state}&time=${ms}&duration=${total}&X-Plex-Token=${r.token}`,
     );
     x.setRequestHeader('X-Plex-Client-Identifier', r.deviceId);
-    x.setRequestHeader('X-Plex-Product', 'Luma');
+    x.setRequestHeader('X-Plex-Product', 'Foyer');
     x.setRequestHeader('X-Plex-Session-Identifier', r.session);
     x.send();
     return;
@@ -538,7 +538,7 @@ function report(event, done) {
   x.setRequestHeader('Content-Type', 'application/json');
   x.setRequestHeader(
     'Authorization',
-    `MediaBrowser Client="Luma", Device="LG TV", DeviceId="${r.deviceId}", Version="${r.version || '1'}", Token="${r.token}"`,
+    `MediaBrowser Client="Foyer", Device="LG TV", DeviceId="${r.deviceId}", Version="${r.version || '1'}", Token="${r.token}"`,
   );
   x.send(
     JSON.stringify({

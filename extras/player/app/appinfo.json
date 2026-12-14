@@ -1,10 +1,10 @@
 {
-  "id": "com.philippfreese.luma.player",
+  "id": "com.philippfreese.foyer.player",
   "version": "0.0.11",
-  "vendor": "Luma",
+  "vendor": "Foyer",
   "type": "web",
   "main": "index.html",
-  "title": "Luma Player",
+  "title": "Foyer Player",
   "icon": "icon.png",
   "resolution": "1920x1080",
   "transparent": false,
