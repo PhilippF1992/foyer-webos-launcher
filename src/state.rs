@@ -494,6 +494,10 @@ pub struct State {
     /// The streaming app Luma last opened. Only a client Luma talks to the host
     /// for (Moonlight) is asked on return whether its game still runs.
     pub stream_launched: Option<crate::moonlight::StreamClient>,
+    /// Counts stream launches; a return check answers only the latest one.
+    pub stream_generation: u64,
+    /// Counts waits for the PC; wake progress of an older one is dropped.
+    pub wake_request: u64,
     pub game: Option<GameCard>,
     /// The game card fading out after Close/Back, as on the movie card.
     pub game_closing: Option<(Box<GameCard>, Instant)>,
@@ -699,6 +703,8 @@ impl State {
             game_info: Default::default(),
             moonlight_pending: None,
             stream_launched: None,
+            stream_generation: 0,
+            wake_request: 0,
             game: None,
             game_closing: None,
             album: None,
@@ -1096,16 +1102,39 @@ impl State {
     /// the old app and must not open the new one.
     pub fn cycle_stream_client(&mut self) {
         self.preferences.stream_client = self.preferences.stream_client.next();
-        if self.moonlight_pending.take().is_some()
-            && self.moonlight_status.as_deref() == Some("Waking PC…")
-        {
-            self.moonlight_status = None;
+        self.cancel_pending_play();
+    }
+    /// Play with the PC asleep: remember the app and game, wake it, and number
+    /// the wait so progress of an abandoned one can be told apart.
+    pub fn wait_for_pc(&mut self, id: i64) -> u64 {
+        self.moonlight_pending = Some((self.preferences.stream_client, id));
+        self.wake_request += 1;
+        self.moonlight_status = Some("Waking PC…".into());
+        self.wake_request
+    }
+    /// Drop a Play that waits for the PC. Whatever the wake still reports is
+    /// ignored from now on.
+    pub fn cancel_pending_play(&mut self) {
+        if self.moonlight_pending.take().is_some() {
+            self.wake_request += 1;
+            if self.moonlight_status.as_deref() == Some("Waking PC…") {
+                self.moonlight_status = None;
+            }
         }
+    }
+    /// Wake progress counts only while the Play it was started for still waits.
+    pub fn wake_is_current(&self, request: u64) -> bool {
+        self.moonlight_pending.is_some() && request == self.wake_request
     }
     /// Luma is opening `client`: remember it for the return check.
     pub fn begin_stream(&mut self, client: crate::moonlight::StreamClient) {
         self.launching = true;
         self.stream_launched = Some(client);
+        self.stream_generation += 1;
+    }
+    /// The app did not open: nothing is streaming, so nothing to check on return.
+    pub fn stream_launch_failed(&mut self) {
+        self.stream_launched = None;
     }
     /// The PC is awake: the game of a waiting Play, if its app is still the
     /// chosen one.
@@ -1116,11 +1145,23 @@ impl State {
     /// Back from a stream: only ask Luma's own paired PC whether a game still
     /// runs when the app opened was one Luma sent to that host. Nightjar picks
     /// its own host, so a game running on Luma's PC is none of its business.
-    pub fn stream_return_check(&self) -> bool {
-        self.preferences.moonlight.paired
+    /// Returns the launch the check is for.
+    pub fn stream_return_check(&self) -> Option<u64> {
+        (self.preferences.moonlight.paired
             && self
                 .stream_launched
-                .is_some_and(crate::moonlight::StreamClient::takes_game)
+                .is_some_and(crate::moonlight::StreamClient::takes_game))
+        .then_some(self.stream_generation)
+    }
+    /// A return check answered. Only the latest launch's first answer counts: it
+    /// ends the return, so later focus changes do not reopen the game card, and
+    /// a slow answer from an older launch cannot touch a newer stream.
+    pub fn take_stream_return(&mut self, launch: u64) -> bool {
+        if launch != self.stream_generation || self.stream_launched.is_none() {
+            return false;
+        }
+        self.stream_launched = None;
+        true
     }
     /// Close the game card: focus goes back to its Home card, which has not
     /// moved, and the card fades out over it.

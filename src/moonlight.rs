@@ -150,9 +150,11 @@ pub enum Command {
     Cancel,
     Fetch(MoonlightLink),
     Wake(String),
-    WakeAndWait(String, String),
-    /// Ask Apollo (authenticated) which game is running right now.
-    CheckRunning(MoonlightLink),
+    /// MAC, IP and the request number its status updates are tagged with.
+    WakeAndWait(String, String, u64),
+    /// Ask Apollo (authenticated) which game is running right now. The number
+    /// is the stream launch the answer belongs to.
+    CheckRunning(MoonlightLink, u64),
     /// Close the running game on the PC; the stream ends with it.
     QuitGame(MoonlightLink),
 }
@@ -167,7 +169,10 @@ pub enum Update {
     Items(Vec<StackItem>, Vec<Game>),
     Status(String),
     HostOnline(bool),
-    Running(i64),
+    /// Progress of the wake with this request number; stale ones are ignored.
+    WakeStatus(u64, String),
+    /// The running game, for the stream launch with this number.
+    Running(i64, u64),
     GameQuit(Result<(), String>),
 }
 pub struct Service {
@@ -424,14 +429,14 @@ impl Service {
                             }
                         });
                     }
-                    Command::WakeAndWait(mac, ip) => {
+                    Command::WakeAndWait(mac, ip, request) => {
                         let updates = updates.clone();
                         thread::spawn(move || {
                             if let Err(error) = wake(&mac) {
-                                let _ = updates.send(Update::Status(error));
+                                let _ = updates.send(Update::WakeStatus(request, error));
                                 return;
                             }
-                            let _ = updates.send(Update::Status("Waking PC…".into()));
+                            let _ = updates.send(Update::WakeStatus(request, "Waking PC…".into()));
                             for _ in 0..10 {
                                 if probe(&ip).is_ok() {
                                     let _ = updates.send(Update::HostOnline(true));
@@ -439,15 +444,17 @@ impl Service {
                                 }
                                 thread::sleep(Duration::from_secs(3));
                             }
-                            let _ = updates
-                                .send(Update::Status("PC did not wake within 30 seconds".into()));
+                            let _ = updates.send(Update::WakeStatus(
+                                request,
+                                "PC did not wake within 30 seconds".into(),
+                            ));
                         });
                     }
-                    Command::CheckRunning(link) => {
+                    Command::CheckRunning(link, launch) => {
                         let updates = updates.clone();
                         thread::spawn(move || {
                             if let Ok(id) = running_game(&link) {
-                                let _ = updates.send(Update::Running(id));
+                                let _ = updates.send(Update::Running(id, launch));
                             }
                         });
                     }
@@ -1978,7 +1985,7 @@ mod tests {
         // The PC comes online: neither app is opened by the stale request.
         assert_eq!(state.take_pending_play(), None);
         assert_eq!(state.stream_launched, None);
-        assert!(!state.stream_return_check());
+        assert!(state.stream_return_check().is_none());
         // Even a request that survived the switch is dropped for the wrong app.
         state.moonlight_pending = Some((StreamClient::Moonlight, 7));
         assert_eq!(state.take_pending_play(), None);
@@ -1993,6 +2000,66 @@ mod tests {
         assert_eq!(state.moonlight_status.as_deref(), Some("Closing the game…"));
     }
     #[test]
+    fn a_cancelled_wake_cannot_publish_status() {
+        use crate::state::State;
+        let mut state = State::new(crate::model::Preferences::default());
+        let first = state.wait_for_pc(7);
+        assert_eq!(state.moonlight_status.as_deref(), Some("Waking PC…"));
+        assert!(state.wake_is_current(first));
+        // Switch the app: the wake is abandoned and its late reports are dropped.
+        state.cycle_stream_client();
+        assert_eq!(state.moonlight_status, None);
+        assert!(!state.wake_is_current(first));
+        // A newer Play numbers its own wake; the old one stays dropped.
+        state.cycle_stream_client();
+        let second = state.wait_for_pc(8);
+        assert_ne!(first, second);
+        assert!(!state.wake_is_current(first));
+        assert!(state.wake_is_current(second));
+        // Closing the game also abandons a waiting Play.
+        state.cancel_pending_play();
+        assert!(!state.wake_is_current(second));
+        // Nothing waits any more: even the latest number is no longer current.
+        assert!(state.moonlight_pending.is_none());
+    }
+    #[test]
+    fn a_return_check_ends_the_return_and_only_answers_its_own_launch() {
+        use crate::state::State;
+        let mut state = State::new(crate::model::Preferences::default());
+        state.preferences.moonlight.paired = true;
+        state.begin_stream(StreamClient::Moonlight);
+        let first = state.stream_return_check().expect("check due");
+        // A second focus event sends a second check for the same launch.
+        assert_eq!(state.stream_return_check(), Some(first));
+        // The first answer is handled and ends the return.
+        assert!(state.take_stream_return(first));
+        assert_eq!(state.stream_launched, None);
+        assert_eq!(state.stream_return_check(), None, "later focus events");
+        assert!(!state.take_stream_return(first), "the second answer");
+        // A slow answer from an old launch must not touch a newer stream.
+        state.begin_stream(StreamClient::Moonlight);
+        let old = first;
+        state.begin_stream(StreamClient::Nightjar);
+        assert!(!state.take_stream_return(old));
+        assert_eq!(state.stream_launched, Some(StreamClient::Nightjar));
+        state.begin_stream(StreamClient::Moonlight);
+        let newer = state.stream_return_check().unwrap();
+        assert!(!state.take_stream_return(old));
+        assert_eq!(state.stream_launched, Some(StreamClient::Moonlight));
+        assert!(state.take_stream_return(newer));
+    }
+    #[test]
+    fn a_failed_launch_leaves_no_return_check() {
+        use crate::state::State;
+        let mut state = State::new(crate::model::Preferences::default());
+        state.preferences.moonlight.paired = true;
+        state.begin_stream(StreamClient::Moonlight);
+        let launch = state.stream_return_check().unwrap();
+        state.stream_launch_failed();
+        assert_eq!(state.stream_return_check(), None);
+        assert!(!state.take_stream_return(launch));
+    }
+    #[test]
     fn a_waiting_play_keeps_launching_its_own_app() {
         use crate::state::State;
         let mut state = State::new(crate::model::Preferences::default());
@@ -2005,25 +2072,25 @@ mod tests {
         use crate::state::State;
         let mut state = State::new(crate::model::Preferences::default());
         // Nothing launched, or not paired: never check.
-        assert!(!state.stream_return_check());
+        assert!(state.stream_return_check().is_none());
         state.begin_stream(StreamClient::Moonlight);
         assert!(state.launching);
-        assert!(!state.stream_return_check(), "not paired");
+        assert!(state.stream_return_check().is_none(), "not paired");
         state.preferences.moonlight.paired = true;
-        assert!(state.stream_return_check());
+        assert!(state.stream_return_check().is_some());
         // Nightjar streams a host of its own: its return must not resume or
         // close a game that happens to run on Luma's PC.
         state.begin_stream(StreamClient::Nightjar);
-        assert!(!state.stream_return_check());
+        assert!(state.stream_return_check().is_none());
         // The remembered app counts, not the current setting.
         state.begin_stream(StreamClient::Moonlight);
         state.preferences.stream_client = StreamClient::Nightjar;
-        assert!(state.stream_return_check());
+        assert!(state.stream_return_check().is_some());
         state.begin_stream(StreamClient::Nightjar);
         state.preferences.stream_client = StreamClient::Moonlight;
-        assert!(!state.stream_return_check());
+        assert!(state.stream_return_check().is_none());
         state.stream_launched = None;
-        assert!(!state.stream_return_check());
+        assert!(state.stream_return_check().is_none());
     }
     #[test]
     fn nightjar_apps_are_gaming() {
