@@ -1922,6 +1922,72 @@ fn tvos_settings_scene_never_uses_small_body_text() {
 }
 
 #[test]
+fn streaming_app_row_is_reachable_with_many_hosts() {
+    use crate::state::{STACKS_SECTION, SettingsLevel};
+    // The settings glass panel (TOP 184, MAX_HEIGHT 808) minus the list clip inset.
+    let (top, bottom) = (184. + 16., 184. + 808. - 16.);
+    for hosts in [0, 1, 2, 4, 5, 8, 12] {
+        let mut state = ready();
+        state.page = Page::Settings;
+        state.section = STACKS_SECTION;
+        state.settings_level = SettingsLevel::MoonlightHosts;
+        for i in 0..hosts {
+            state.moonlight_hosts.push(crate::moonlight::Host {
+                name: format!("PC {i}"),
+                address: format!("192.168.1.{i}"),
+                ..Default::default()
+            });
+        }
+        state.focus(Target::MoonlightHost(0), &controls(&state));
+        // Down through every host and row: the focused row stays inside the list.
+        for step in 0..hosts + 2 {
+            state.direction(Direction::Down, &controls(&state));
+            state.scroll = state.scroll_goal;
+            let rect = controls(&state)
+                .into_iter()
+                .find(|c| c.target == state.focus)
+                .unwrap_or_else(|| panic!("no control for {:?}", state.focus))
+                .rect;
+            assert!(
+                rect.y >= top && rect.y + rect.h <= bottom,
+                "{hosts} hosts, step {step}: {:?} at {}..{} leaves the list",
+                state.focus,
+                rect.y,
+                rect.y + rect.h
+            );
+        }
+        assert_eq!(
+            state.focus,
+            Target::MoonlightHost(hosts + 2),
+            "{hosts} hosts"
+        );
+        assert_eq!(
+            state.scroll > 0.,
+            hosts >= 5,
+            "{hosts} hosts: scroll {}",
+            state.scroll
+        );
+        // The page has other clips: the Streaming app row sits in the list's.
+        let rendered = scene(&state);
+        let mut clip = None;
+        let mut row_clip = None;
+        for d in &rendered.draw {
+            match d {
+                crate::renderer::Draw::Clip(c) => clip = *c,
+                crate::renderer::Draw::Text(label, ..) if label == "Streaming app" => {
+                    row_clip = Some(clip);
+                }
+                _ => {}
+            }
+        }
+        let list = row_clip
+            .unwrap_or_else(|| panic!("{hosts} hosts: no Streaming app row drawn"))
+            .unwrap_or_else(|| panic!("{hosts} hosts: Streaming app row is not clipped"));
+        assert_eq!((list.y, list.y + list.h), (top, bottom), "{hosts} hosts");
+    }
+}
+
+#[test]
 fn tvos_category_toggle_keeps_prefs_and_source_selection() {
     use crate::state::SettingsLevel;
     let mut state = ready();

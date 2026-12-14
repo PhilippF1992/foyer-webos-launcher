@@ -150,9 +150,11 @@ pub enum Command {
     Cancel,
     Fetch(MoonlightLink),
     Wake(String),
-    WakeAndWait(String, String),
-    /// Ask Apollo (authenticated) which game is running right now.
-    CheckRunning(MoonlightLink),
+    /// MAC, IP and the `State::wake_epoch` its status updates are tagged with.
+    WakeAndWait(String, String, u64),
+    /// Ask Apollo (authenticated) which game is running right now. The number
+    /// is the `State::stream_epoch` the answer must still match.
+    CheckRunning(MoonlightLink, u64),
     /// Close the running game on the PC; the stream ends with it.
     QuitGame(MoonlightLink),
 }
@@ -167,7 +169,9 @@ pub enum Update {
     Items(Vec<StackItem>, Vec<Game>),
     Status(String),
     HostOnline(bool),
-    Running(i64),
+    /// Wake progress, tagged with the `State::wake_epoch` it was started in.
+    WakeStatus(u64, String),
+    Running(i64, u64),
     GameQuit(Result<(), String>),
 }
 pub struct Service {
@@ -424,14 +428,14 @@ impl Service {
                             }
                         });
                     }
-                    Command::WakeAndWait(mac, ip) => {
+                    Command::WakeAndWait(mac, ip, epoch) => {
                         let updates = updates.clone();
                         thread::spawn(move || {
                             if let Err(error) = wake(&mac) {
-                                let _ = updates.send(Update::Status(error));
+                                let _ = updates.send(Update::WakeStatus(epoch, error));
                                 return;
                             }
-                            let _ = updates.send(Update::Status("Waking PC…".into()));
+                            let _ = updates.send(Update::WakeStatus(epoch, "Waking PC…".into()));
                             for _ in 0..10 {
                                 if probe(&ip).is_ok() {
                                     let _ = updates.send(Update::HostOnline(true));
@@ -439,15 +443,17 @@ impl Service {
                                 }
                                 thread::sleep(Duration::from_secs(3));
                             }
-                            let _ = updates
-                                .send(Update::Status("PC did not wake within 30 seconds".into()));
+                            let _ = updates.send(Update::WakeStatus(
+                                epoch,
+                                "PC did not wake within 30 seconds".into(),
+                            ));
                         });
                     }
-                    Command::CheckRunning(link) => {
+                    Command::CheckRunning(link, epoch) => {
                         let updates = updates.clone();
                         thread::spawn(move || {
                             if let Ok(id) = running_game(&link) {
-                                let _ = updates.send(Update::Running(id));
+                                let _ = updates.send(Update::Running(id, epoch));
                             }
                         });
                     }
@@ -1962,6 +1968,119 @@ mod tests {
         let effects = state.activate();
         assert!(effects.contains(&Effect::MoonlightPlay(7)));
         assert!(state.preferences.games.played.is_empty());
+    }
+    #[test]
+    fn a_waiting_play_never_opens_another_streaming_app() {
+        use crate::state::State;
+        // Play with Moonlight while the PC sleeps, then the user switches to Nightjar.
+        let mut state = State::new(crate::model::Preferences::default());
+        state.preferences.moonlight.paired = true;
+        state.moonlight_pending = Some((StreamClient::Moonlight, 7));
+        state.moonlight_status = Some("Waking PC…".into());
+        state.cycle_stream_client();
+        assert_eq!(state.preferences.stream_client, StreamClient::Nightjar);
+        assert_eq!(state.moonlight_pending, None);
+        assert_eq!(state.moonlight_status, None);
+        // The PC comes online: the stale request opens nothing.
+        assert_eq!(state.take_pending_play(), None);
+        // Even a request that survived the switch is dropped for the wrong app.
+        state.moonlight_pending = Some((StreamClient::Moonlight, 7));
+        assert_eq!(state.take_pending_play(), None);
+        assert_eq!(state.moonlight_pending, None);
+        // A request made for the chosen app still launches it, once.
+        state.moonlight_pending = Some((StreamClient::Nightjar, 9));
+        assert_eq!(state.take_pending_play(), Some(9));
+        assert_eq!(state.take_pending_play(), None);
+        // Plain Moonlight: the request launches Moonlight.
+        state.preferences.stream_client = StreamClient::Moonlight;
+        state.moonlight_pending = Some((StreamClient::Moonlight, 7));
+        assert_eq!(state.take_pending_play(), Some(7));
+        // Switching without a waiting play leaves other status alone.
+        state.moonlight_status = Some("Closing the game…".into());
+        state.cycle_stream_client();
+        assert_eq!(state.moonlight_status.as_deref(), Some("Closing the game…"));
+    }
+    #[test]
+    fn late_wake_status_after_a_switch_is_dropped() {
+        use crate::state::State;
+        let mut state = State::new(crate::model::Preferences::default());
+        state.moonlight_pending = Some((StreamClient::Moonlight, 7));
+        let waiting = state.wake_epoch;
+        state.wake_status(waiting, "Waking PC…".into());
+        assert_eq!(state.moonlight_status.as_deref(), Some("Waking PC…"));
+        state.cycle_stream_client();
+        assert_eq!(state.moonlight_status, None);
+        // The abandoned wake still reports: neither progress nor the timeout shows.
+        state.wake_status(waiting, "Waking PC…".into());
+        state.wake_status(waiting, "PC did not wake within 30 seconds".into());
+        assert_eq!(state.moonlight_status, None);
+        // A wait started after the switch reports normally.
+        state.wake_status(state.wake_epoch, "Waking PC…".into());
+        assert_eq!(state.moonlight_status.as_deref(), Some("Waking PC…"));
+    }
+    #[test]
+    fn a_wake_still_running_after_a_probe_started_the_play_is_dropped_on_a_switch() {
+        use crate::state::State;
+        let mut state = State::new(crate::model::Preferences::default());
+        state.moonlight_pending = Some((StreamClient::Moonlight, 7));
+        let waiting = state.wake_epoch;
+        // A host probe finds the PC online and starts the Play; the wake runs on.
+        assert_eq!(state.take_pending_play(), Some(7));
+        assert_eq!(state.moonlight_pending, None);
+        state.cycle_stream_client();
+        state.moonlight_status = None;
+        // Its late progress must not overwrite the page after the switch.
+        state.wake_status(waiting, "PC did not wake within 30 seconds".into());
+        assert_eq!(state.moonlight_status, None);
+        state.wake_status(state.wake_epoch, "Searching for PCs…".into());
+        assert_eq!(
+            state.moonlight_status.as_deref(),
+            Some("Searching for PCs…")
+        );
+    }
+    #[test]
+    fn a_nightjar_return_runs_no_check_but_a_moonlight_return_does() {
+        use crate::state::State;
+        let mut state = State::new(crate::model::Preferences::default());
+        // Nothing launched, or not paired: never check.
+        assert!(!state.stream_return_check());
+        state.begin_stream(StreamClient::Moonlight);
+        assert!(state.launching);
+        assert!(!state.stream_return_check(), "not paired");
+        state.preferences.moonlight.paired = true;
+        assert!(state.stream_return_check());
+        // Nightjar streams a host of its own: its return must not resume or
+        // close a game that happens to run on Luma's PC.
+        state.begin_stream(StreamClient::Nightjar);
+        assert!(!state.stream_return_check());
+        // The remembered app counts, not the current setting.
+        state.begin_stream(StreamClient::Moonlight);
+        state.preferences.stream_client = StreamClient::Nightjar;
+        assert!(state.stream_return_check());
+        state.begin_stream(StreamClient::Nightjar);
+        state.preferences.stream_client = StreamClient::Moonlight;
+        assert!(!state.stream_return_check());
+        state.stream_launched = None;
+        assert!(!state.stream_return_check());
+    }
+    #[test]
+    fn a_moonlight_answer_asked_before_a_nightjar_launch_is_dropped() {
+        use crate::state::State;
+        let mut state = State::new(crate::model::Preferences::default());
+        state.preferences.moonlight.paired = true;
+        state.begin_stream(StreamClient::Moonlight);
+        let asked = state.stream_epoch;
+        // Moonlight again: the answer is as before.
+        state.begin_stream(StreamClient::Moonlight);
+        assert!(state.running_answer_is_current(asked));
+        // Nightjar opens while the check is in flight: its answer is dropped.
+        state.begin_stream(StreamClient::Nightjar);
+        assert!(!state.running_answer_is_current(asked));
+        // Also when Moonlight is launched again afterwards.
+        state.begin_stream(StreamClient::Moonlight);
+        assert!(!state.running_answer_is_current(asked));
+        // A check asked after that is answered.
+        assert!(state.running_answer_is_current(state.stream_epoch));
     }
     #[test]
     fn nightjar_apps_are_gaming() {

@@ -1623,7 +1623,8 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
         "Find a Sunshine PC on your network",
     );
     out.settings_sidebar_range = start..out.draw.len();
-    for (i, host) in state.moonlight_hosts.iter().take(7).enumerate() {
+    clip_list(out);
+    for (i, host) in state.moonlight_hosts.iter().enumerate() {
         let detail = if host.online {
             format!("{} · Online", host.address)
         } else {
@@ -1634,7 +1635,7 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
             state,
             assets,
             Target::MoonlightHost(i),
-            list_cell(i),
+            scrolled_cell(state, i),
             CellContent {
                 name: &host.name,
                 value: Some(&detail),
@@ -1651,7 +1652,7 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
         state,
         assets,
         Target::MoonlightHost(n),
-        list_cell(n),
+        scrolled_cell(state, n),
         CellContent {
             name: "Enter IP address",
             value: Some("Manual entry"),
@@ -1666,7 +1667,7 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
         state,
         assets,
         Target::MoonlightHost(n + 1),
-        list_cell(n + 1),
+        scrolled_cell(state, n + 1),
         CellContent {
             name: "Search again",
             value: Some("Scan local network"),
@@ -1681,7 +1682,7 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
         state,
         assets,
         Target::MoonlightHost(n + 2),
-        list_cell(n + 2),
+        scrolled_cell(state, n + 2),
         CellContent {
             name: "Streaming app",
             value: Some(state.preferences.stream_client.label()),
@@ -1696,7 +1697,7 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
             status,
             Rect::new(
                 RIGHT + S32,
-                list_cell(n + 3).y + S16,
+                scrolled_cell(state, n + 3).y + S16,
                 WIDTH - 2. * S32,
                 105.,
             ),
@@ -1705,6 +1706,7 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
             false,
         );
     }
+    out.draw.push(Draw::Clip(None));
     if n <= 2 {
         moonlight_steps(out, state);
     }
