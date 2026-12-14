@@ -1,7 +1,11 @@
-# Luma assets and references
+# Foyer assets and references
 
-- `assets/mark.svg`, `assets/app-icon.svg`, and the Midnight/Slate/Prism SVG wallpapers:
-  original Luma artwork, MIT. webOS supplies the app icon panel using `iconColor`.
+- `assets/mark.svg` and `assets/app-icon.svg`: the Foyer doorway mark, a warm arch with light
+  spilling out. Original artwork made for Foyer, MIT with the project. webOS supplies the app
+  icon panel using `iconColor`. `assets/app-icon-large.png` (the Homebrew feed icon) and the
+  `icon.png` / `largeIcon.png` files of the Player and Aerials apps are the same SVG rendered by
+  the `sharp` calls in `tools/assets.mjs` (80 px and 130 px).
+- The Midnight/Slate/Prism SVG wallpapers: original artwork from upstream Luma, MIT.
 - `assets/wallpapers/dunes.jpg`: Unsplash photo `1509316785289-025f5b846b35`,
   https://images.unsplash.com/photo-1509316785289-025f5b846b35, [Unsplash License](https://unsplash.com/license).
 - `assets/wallpapers/san-francisco.jpg`: Unsplash photo `1501594907352-04cda38ebc29`,
@@ -25,7 +29,7 @@
 - Lucide interface icons: exported standalone SVG sources in `assets/ui-icons/`, ISC license
   bundled at `assets/licenses/lucide.txt`. PlayStation/Apple TV input paths were supplied by the
   user; the brand marks belong to Sony/Apple. Spotify/Kodi symbol treatments use the original
-  native artwork. Logos identify third-party apps; Luma is unaffiliated with their owners.
+  native artwork. Logos identify third-party apps; Foyer and Luma are unaffiliated with their owners.
 - SDL-webOS 2.30.12 (`release-2.30.12-webos.5`, standard SDL ABI), zlib license.
   `tools/webos-runtime.mjs` records archive/library SHA-256. Notice at `assets/licenses/sdl2.txt`.
 
@@ -105,7 +109,7 @@ uses its native app's exact ID.
 On TV, installed-app PNG/JPEG/WebP artwork is read from that TV's installed applications at runtime.
 Desktop previews use curated vector logos or generic/category fallbacks, with no dumped TV artwork
 or collected icon maps in the repository. Names and marks remain the property of the respective
-app owners. Luma's folded-light L logo is original artwork; its SVG geometry produces the
+app owners. Foyer's doorway logo is original artwork; its SVG geometry produces the
 small/large webOS installation icons.
 
 Weather data: [Open-Meteo](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
@@ -122,7 +126,7 @@ native GPU renderer, subsets Latin/Latin Extended/Cyrillic, and copies their
 OFL licenses into the packaged assets. The package does not depend on Google Fonts
 at runtime.
 
-| Typeface  | Family source                                                            | Role in Luma                                      | License                          |
+| Typeface  | Family source                                                            | Role in Foyer                                     | License                          |
 | --------- | ------------------------------------------------------------------------ | ------------------------------------------------- | -------------------------------- |
 | Archivo   | [ofl/archivo](https://github.com/google/fonts/tree/main/ofl/archivo)     | Cinema display 800, width 112.5                   | `assets/fonts/archivo-OFL.txt`   |
 | Fraunces  | [ofl/fraunces](https://github.com/google/fonts/tree/main/ofl/fraunces)   | Editorial display 700, opsz 72, SOFT 50           | `assets/fonts/fraunces-OFL.txt`  |
