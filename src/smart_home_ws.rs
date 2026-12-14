@@ -161,15 +161,54 @@ fn write_json(
 ) -> bool {
     socket.send(Message::Text(value.to_string().into())).is_ok()
 }
+/// Wake the read loop this often when the socket is quiet, so the keepalive
+/// timers run and a pending coalesced broadcast is flushed shortly after its
+/// interval ends.
+const READ_TIMEOUT: Duration = Duration::from_millis(50);
+/// Event-driven entity broadcasts rebuild every entity, so at most one is sent
+/// per interval (Home Assistant can stream dozens of changes per second).
+const BROADCAST_INTERVAL: Duration = Duration::from_millis(250);
 fn timeout_socket(socket: &mut tungstenite::WebSocket<MaybeTlsStream<TcpStream>>) {
     match socket.get_mut() {
         MaybeTlsStream::Plain(s) => {
-            let _ = s.set_read_timeout(Some(Duration::from_millis(350)));
+            let _ = s.set_read_timeout(Some(READ_TIMEOUT));
         }
         MaybeTlsStream::Rustls(s) => {
-            let _ = s.sock.set_read_timeout(Some(Duration::from_millis(350)));
+            let _ = s.sock.set_read_timeout(Some(READ_TIMEOUT));
         }
         _ => {}
+    }
+}
+/// Leading-edge throttle: the first change after a quiet period is sent at
+/// once, changes inside the interval are folded into one send when it ends.
+struct Coalesce {
+    interval: Duration,
+    last: Option<Instant>,
+    dirty: bool,
+}
+impl Coalesce {
+    fn new(interval: Duration) -> Self {
+        Self {
+            interval,
+            last: None,
+            dirty: false,
+        }
+    }
+    fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+    /// True when there is an unsent change and the interval since the last
+    /// broadcast has elapsed (or nothing was sent yet).
+    fn due(&self, now: Instant) -> bool {
+        self.dirty
+            && self
+                .last
+                .is_none_or(|last| now.saturating_duration_since(last) >= self.interval)
+    }
+    /// Record that the current state was just broadcast.
+    fn sent(&mut self, now: Instant) {
+        self.last = Some(now);
+        self.dirty = false;
     }
 }
 fn update_entities(data: &Value, entities: &mut HashMap<String, Value>) -> bool {
@@ -257,10 +296,17 @@ fn run(
             let mut next_id = 10u64;
             let mut last_ping = Instant::now();
             let mut last_receive = Instant::now();
+            let mut coalesce = Coalesce::new(BROADCAST_INTERVAL);
             loop {
                 if stop.load(Ordering::Relaxed) {
                     let _ = socket.close(None);
                     break;
+                }
+                let now = Instant::now();
+                if coalesce.due(now) {
+                    // Always the latest map, never an older snapshot.
+                    broadcast_entities(&entities, &rooms, &updates);
+                    coalesce.sent(now);
                 }
                 if authenticated {
                     while let Ok(call) = calls.try_recv() {
@@ -335,7 +381,8 @@ fn run(
                     }
                     "event" if value.get("id").and_then(Value::as_u64) == Some(1) => {
                         if update_entities(&value["event"], &mut entities) {
-                            broadcast_entities(&entities, &rooms, &updates);
+                            // Sent at the top of the loop when the interval allows.
+                            coalesce.mark_dirty();
                         }
                     }
                     "result" => {
@@ -355,6 +402,7 @@ fn run(
                             }
                             if (2..=5).contains(&id) {
                                 broadcast_entities(&entities, &rooms, &updates);
+                                coalesce.sent(Instant::now());
                             }
                         }
                     }
@@ -494,6 +542,137 @@ mod tests {
         assert_eq!(
             hidden,
             ["switch.led", "sensor.rssi", "light.old", "light.attic"]
+        );
+    }
+    #[test]
+    fn coalesce_first_change_is_immediate() {
+        let t0 = Instant::now();
+        let mut c = Coalesce::new(BROADCAST_INTERVAL);
+        assert!(!c.due(t0), "nothing to send while clean");
+        c.mark_dirty();
+        assert!(c.due(t0), "first change goes out at once");
+    }
+    #[test]
+    fn coalesce_folds_a_burst_into_one_flush_at_the_interval() {
+        let t0 = Instant::now();
+        let mut c = Coalesce::new(BROADCAST_INTERVAL);
+        c.mark_dirty();
+        c.sent(t0);
+        // 20 more changes inside the interval stay pending.
+        for ms in 1..=20 {
+            c.mark_dirty();
+            assert!(!c.due(t0 + Duration::from_millis(ms)));
+        }
+        assert!(!c.due(t0 + BROADCAST_INTERVAL - Duration::from_millis(1)));
+        // One flush at the boundary, then clean again.
+        assert!(c.due(t0 + BROADCAST_INTERVAL));
+        c.sent(t0 + BROADCAST_INTERVAL);
+        assert!(!c.due(t0 + BROADCAST_INTERVAL * 3));
+    }
+    #[test]
+    fn coalesce_is_immediate_again_after_quiet_time() {
+        let t0 = Instant::now();
+        let mut c = Coalesce::new(BROADCAST_INTERVAL);
+        c.mark_dirty();
+        c.sent(t0);
+        c.mark_dirty();
+        assert!(c.due(t0 + BROADCAST_INTERVAL * 4));
+    }
+    #[test]
+    fn coalesce_flushes_only_when_dirty_and_sent_clears_dirty() {
+        let t0 = Instant::now();
+        let mut c = Coalesce::new(BROADCAST_INTERVAL);
+        c.sent(t0);
+        assert!(!c.due(t0 + BROADCAST_INTERVAL * 10), "clean: no flush");
+        c.mark_dirty();
+        assert!(c.due(t0 + BROADCAST_INTERVAL));
+        c.sent(t0 + BROADCAST_INTERVAL);
+        assert!(!c.due(t0 + BROADCAST_INTERVAL * 10), "sent() clears dirty");
+    }
+    #[test]
+    fn coalesce_survives_a_clock_that_looks_earlier() {
+        let t0 = Instant::now();
+        let mut c = Coalesce::new(BROADCAST_INTERVAL);
+        c.sent(t0 + Duration::from_secs(1));
+        c.mark_dirty();
+        assert!(!c.due(t0));
+    }
+    /// A minimal Home Assistant: authenticates, answers the start-up requests,
+    /// then streams `events` rapid `subscribe_entities` changes.
+    fn fake_home_assistant(listener: std::net::TcpListener, events: u32) {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut ws = tungstenite::accept(stream).unwrap();
+        let send = |ws: &mut tungstenite::WebSocket<TcpStream>, v: Value| {
+            ws.send(Message::Text(v.to_string().into())).unwrap();
+        };
+        send(&mut ws, json!({"type":"auth_required"}));
+        ws.read().unwrap(); // auth
+        send(&mut ws, json!({"type":"auth_ok"}));
+        for _ in 0..5 {
+            ws.read().unwrap(); // the five start-up requests
+        }
+        send(
+            &mut ws,
+            json!({"id":2,"type":"result","success":true,"result":[
+                {"entity_id":"sensor.counter","state":"0","attributes":{}},
+                {"entity_id":"light.desk","state":"on","attributes":{}}
+            ]}),
+        );
+        for id in 3..=5 {
+            send(
+                &mut ws,
+                json!({"id":id,"type":"result","success":true,"result":[]}),
+            );
+        }
+        for n in 1..=events {
+            send(
+                &mut ws,
+                json!({"id":1,"type":"event","event":{"c":{"sensor.counter":{"+":{"s":n.to_string()}}}}}),
+            );
+            thread::sleep(Duration::from_millis(3));
+        }
+        // Stay connected until the client hangs up.
+        while ws.read().is_ok() {}
+    }
+    #[test]
+    fn rapid_events_are_coalesced_into_few_broadcasts_with_the_latest_state() {
+        const EVENTS: u32 = 200;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = format!("http://{}", listener.local_addr().unwrap());
+        let ha = thread::spawn(move || fake_home_assistant(listener, EVENTS));
+        let (tx, rx) = mpsc::channel();
+        let (_calls, calls) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let online = Arc::new(AtomicBool::new(false));
+        let client = {
+            let (stop, online) = (stop.clone(), online.clone());
+            thread::spawn(move || run(server, "token".into(), tx, calls, stop, online))
+        };
+        let mut broadcasts = 0;
+        let mut last = String::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while last != EVENTS.to_string() && Instant::now() < deadline {
+            if let Ok(Update::States(list)) = rx.recv_timeout(Duration::from_millis(100)) {
+                broadcasts += 1;
+                last = list
+                    .iter()
+                    .find(|e| e.id == "sensor.counter")
+                    .map(|e| e.state.clone())
+                    .unwrap_or_default();
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+        client.join().unwrap();
+        ha.join().unwrap();
+        assert_eq!(last, EVENTS.to_string(), "the final state is the latest");
+        // 4 start-up broadcasts plus about one per 250 ms for the ~0.6 s burst
+        // (200 without coalescing).
+        assert!(
+            broadcasts < 20,
+            "{broadcasts} broadcasts for {EVENTS} events"
         );
     }
 }
