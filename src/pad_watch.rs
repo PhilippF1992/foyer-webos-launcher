@@ -8,7 +8,6 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 pub const FLAG: &str = "/media/developer/com.philippfreese.luma/moonlight-quit";
-pub const PIDFILE: &str = "/tmp/luma-pad-watch.pid";
 const MOONLIGHT: &str = "com.limelight.webos";
 const BTN_SELECT: u16 = 0x13a;
 const BTN_START: u16 = 0x13b;
@@ -90,7 +89,10 @@ fn moonlight_in_front() -> bool {
 }
 
 pub fn run() -> ! {
-    let _ = std::fs::write(PIDFILE, std::process::id().to_string());
+    let _ = std::fs::write(
+        crate::root_paths::PAD_WATCH_PID,
+        std::process::id().to_string(),
+    );
     eprintln!("Luma pad watch started");
     let (sender, receiver) = mpsc::channel();
     let mut watched: HashSet<String> = HashSet::new();

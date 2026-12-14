@@ -4,6 +4,7 @@
 use crate::{
     app_artwork,
     model::{App, Input, Inventory, demo_inventory, valid_app_id},
+    root_paths::{PAD_WATCH_LOG, PAD_WATCH_PID, WAKE_OFF, WAKE_PID, WAKE_SCRIPT},
 };
 use serde_json::{Value, json};
 use std::{collections::HashSet, sync::mpsc, thread};
@@ -362,13 +363,30 @@ fn inventory_payload(envelope: &Value, field: &str) -> Result<Value, String> {
         .ok_or_else(|| format!("Missing TV inventory field: {field}"))
 }
 
-const WAKE_SCRIPT: &str = "/var/lib/webosbrew/init.d/71-luma-wake";
-const WAKE_OFF: &str = "/var/lib/webosbrew/luma-autostart-disabled";
-
 fn root_features(change: Option<RootSet>) -> Result<Option<RootStatus>, String> {
+    let command = root_features_command(change);
+    // Without Homebrew Channel the exec service does not exist: no root.
+    let Ok(envelope) = call(
+        "luna://org.webosbrew.hbchannel.service/exec",
+        json!({"command": command}),
+    ) else {
+        return Ok(None);
+    };
+    let stdout = envelope
+        .get("stdoutString")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    Ok(parse_root_status(stdout))
+}
+
+/// The root shell command for Settings › Root features. Every path in it is a
+/// compile-time name from `root_paths`; nothing here comes from user input.
+pub fn root_features_command(change: Option<RootSet>) -> String {
     let quote = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
     // Stop the running watcher and its subscription before switching.
-    let stop = "p=$(cat /tmp/luma-wake.pid 2>/dev/null); if [ -n \"$p\" ]; then pkill -P \"$p\"; kill \"$p\"; fi; rm -f /tmp/luma-wake.pid";
+    let stop = format!(
+        "p=$(cat {WAKE_PID} 2>/dev/null); if [ -n \"$p\" ]; then pkill -P \"$p\"; kill \"$p\"; fi; rm -f {WAKE_PID}"
+    );
     let apply = match change {
         None => String::new(),
         Some(RootSet::Wake(true)) => format!(
@@ -384,29 +402,17 @@ fn root_features(change: Option<RootSet>) -> Result<Option<RootStatus>, String> 
     // Gamepad watcher for a double Start+Select during a stream (pad_watch).
     // Restarted when Luma was updated, so it always runs the current binary.
     let bin = "/media/developer/apps/usr/palm/applications/com.philippfreese.luma/luma";
-    let pid = crate::pad_watch::PIDFILE;
+    let pid = PAD_WATCH_PID;
     let pad = format!(
         "p=$(cat {pid} 2>/dev/null); if [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null; then \
          [ {bin} -nt {pid} ] && kill \"$p\" && p=; else p=; fi; \
-         if [ -z \"$p\" ] && [ -x {bin} ]; then nohup {bin} --pad-watch > /tmp/luma-pad-watch.log 2>&1 < /dev/null & fi; "
+         if [ -z \"$p\" ] && [ -x {bin} ]; then nohup {bin} --pad-watch > {PAD_WATCH_LOG} 2>&1 < /dev/null & fi; "
     );
-    let command = format!(
+    format!(
         "if [ \"$(id -u)\" != 0 ]; then echo noroot; exit 0; fi; {apply}{pad}echo root; \
          if [ -f {WAKE_SCRIPT} ] && [ ! -e {WAKE_OFF} ]; then echo wake; fi; \
          /usr/bin/luna-send -n 1 -w 4000 luna://com.webos.settingsservice/getSystemSettings '{{\"category\":\"general\",\"keys\":[\"homeAutoLaunch\"]}}'"
-    );
-    // Without Homebrew Channel the exec service does not exist: no root.
-    let Ok(envelope) = call(
-        "luna://org.webosbrew.hbchannel.service/exec",
-        json!({"command": command}),
-    ) else {
-        return Ok(None);
-    };
-    let stdout = envelope
-        .get("stdoutString")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    Ok(parse_root_status(stdout))
+    )
 }
 
 pub fn parse_root_status(stdout: &str) -> Option<RootStatus> {
