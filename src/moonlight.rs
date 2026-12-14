@@ -171,6 +171,10 @@ pub enum Update {
     HostOnline(bool),
     /// Progress of the wake with this request number; stale ones are ignored.
     WakeStatus(u64, String),
+    /// The PC answered the wake with this request number.
+    WakeOnline(u64),
+    /// The wake with this request number gave up.
+    WakeFailed(u64, String),
     /// The running game, for the stream launch with this number.
     Running(i64, u64),
     GameQuit(Result<(), String>),
@@ -433,18 +437,18 @@ impl Service {
                         let updates = updates.clone();
                         thread::spawn(move || {
                             if let Err(error) = wake(&mac) {
-                                let _ = updates.send(Update::WakeStatus(request, error));
+                                let _ = updates.send(Update::WakeFailed(request, error));
                                 return;
                             }
                             let _ = updates.send(Update::WakeStatus(request, "Waking PC…".into()));
                             for _ in 0..10 {
                                 if probe(&ip).is_ok() {
-                                    let _ = updates.send(Update::HostOnline(true));
+                                    let _ = updates.send(Update::WakeOnline(request));
                                     return;
                                 }
                                 thread::sleep(Duration::from_secs(3));
                             }
-                            let _ = updates.send(Update::WakeStatus(
+                            let _ = updates.send(Update::WakeFailed(
                                 request,
                                 "PC did not wake within 30 seconds".into(),
                             ));
@@ -2022,42 +2026,196 @@ mod tests {
         // Nothing waits any more: even the latest number is no longer current.
         assert!(state.moonlight_pending.is_none());
     }
+    fn paired_state() -> crate::state::State {
+        let mut state = crate::state::State::new(crate::model::Preferences::default());
+        state.preferences.moonlight.paired = true;
+        state
+    }
+    fn item(id: i64) -> StackItem {
+        StackItem {
+            id,
+            title: format!("Game {id}"),
+            poster: None,
+        }
+    }
+    fn games_stack() -> crate::stacks::StackConfig {
+        crate::stacks::StackConfig {
+            source: "moonlight".into(),
+            ..Default::default()
+        }
+    }
     #[test]
     fn a_return_check_ends_the_return_and_only_answers_its_own_launch() {
-        use crate::state::State;
-        let mut state = State::new(crate::model::Preferences::default());
-        state.preferences.moonlight.paired = true;
-        state.begin_stream(StreamClient::Moonlight);
-        let first = state.stream_return_check().expect("check due");
+        use crate::state::Return;
+        let mut state = paired_state();
+        let first = state.begin_stream(StreamClient::Moonlight);
+        state.note_departure();
+        assert_eq!(state.stream_return_check(), Some(first));
         // A second focus event sends a second check for the same launch.
         assert_eq!(state.stream_return_check(), Some(first));
         // The first answer is handled and ends the return.
-        assert!(state.take_stream_return(first));
+        assert!(matches!(state.finish_return(first, 0), Return::NoGame));
         assert_eq!(state.stream_launched, None);
         assert_eq!(state.stream_return_check(), None, "later focus events");
-        assert!(!state.take_stream_return(first), "the second answer");
+        assert!(
+            matches!(state.finish_return(first, 0), Return::Ignore),
+            "the second answer"
+        );
         // A slow answer from an old launch must not touch a newer stream.
-        state.begin_stream(StreamClient::Moonlight);
-        let old = first;
-        state.begin_stream(StreamClient::Nightjar);
-        assert!(!state.take_stream_return(old));
+        let old = state.begin_stream(StreamClient::Moonlight);
+        let nightjar = state.begin_stream(StreamClient::Nightjar);
+        assert!(matches!(state.finish_return(old, 0), Return::Ignore));
         assert_eq!(state.stream_launched, Some(StreamClient::Nightjar));
-        state.begin_stream(StreamClient::Moonlight);
-        let newer = state.stream_return_check().unwrap();
-        assert!(!state.take_stream_return(old));
+        let newer = state.begin_stream(StreamClient::Moonlight);
+        assert!(newer > nightjar);
+        assert!(matches!(state.finish_return(old, 0), Return::Ignore));
         assert_eq!(state.stream_launched, Some(StreamClient::Moonlight));
-        assert!(state.take_stream_return(newer));
+        assert!(matches!(state.finish_return(newer, 0), Return::NoGame));
+    }
+    #[test]
+    fn focus_before_the_app_opens_is_not_a_return() {
+        let mut state = paired_state();
+        let launch = state.begin_stream(StreamClient::Moonlight);
+        // Luma is still on screen: a focus event must neither check nor consume.
+        assert_eq!(state.stream_return_check(), None);
+        assert_eq!(state.stream_launched, Some(StreamClient::Moonlight));
+        // Luma leaves, so getting the screen back is the return.
+        state.note_departure();
+        assert_eq!(state.stream_return_check(), Some(launch));
+        // A new launch needs its own departure.
+        let again = state.begin_stream(StreamClient::Moonlight);
+        assert_eq!(state.stream_return_check(), None);
+        state.note_departure();
+        assert_eq!(state.stream_return_check(), Some(again));
+        // Nothing launched: a departure starts nothing.
+        state.stream_launched = None;
+        state.stream_departed = false;
+        state.note_departure();
+        assert!(!state.stream_departed);
+        assert_eq!(state.stream_return_check(), None);
+    }
+    #[test]
+    fn nightjar_never_checks_even_after_it_took_the_screen() {
+        let mut state = paired_state();
+        state.begin_stream(StreamClient::Nightjar);
+        state.note_departure();
+        assert!(state.stream_departed);
+        assert_eq!(state.stream_return_check(), None);
     }
     #[test]
     fn a_failed_launch_leaves_no_return_check() {
-        use crate::state::State;
-        let mut state = State::new(crate::model::Preferences::default());
-        state.preferences.moonlight.paired = true;
-        state.begin_stream(StreamClient::Moonlight);
-        let launch = state.stream_return_check().unwrap();
-        state.stream_launch_failed();
+        let mut state = paired_state();
+        let launch = state.begin_stream(StreamClient::Moonlight);
+        state.note_departure();
+        state.stream_launch_failed(launch);
         assert_eq!(state.stream_return_check(), None);
-        assert!(!state.take_stream_return(launch));
+        assert!(matches!(
+            state.finish_return(launch, 0),
+            crate::state::Return::Ignore
+        ));
+    }
+    #[test]
+    fn an_old_launch_failure_leaves_a_newer_stream_alone() {
+        let mut state = paired_state();
+        let old = state.begin_stream(StreamClient::Moonlight);
+        let newer = state.begin_stream(StreamClient::Moonlight);
+        state.stream_launch_failed(old);
+        assert_eq!(state.stream_launched, Some(StreamClient::Moonlight));
+        state.note_departure();
+        assert_eq!(state.stream_return_check(), Some(newer));
+        state.stream_launch_failed(newer);
+        assert_eq!(state.stream_launched, None);
+    }
+    #[test]
+    fn the_running_game_is_found_in_any_games_stack_or_the_whole_list() {
+        use crate::state::{Return, Target};
+        let mut state = paired_state();
+        // Two Games stacks, each filtered to different games; Apollo has more.
+        state.preferences.stacks = vec![games_stack(), games_stack()];
+        state.stack_items = vec![vec![item(1)], vec![item(2), item(4)]];
+        state.moonlight_items = vec![item(1), item(2), item(3), item(4)];
+        let found = |state: &crate::state::State, id| state.find_running_game(id);
+        assert_eq!(found(&state, 1).unwrap().0, Target::StackCard(0, 0));
+        assert_eq!(found(&state, 4).unwrap().0, Target::StackCard(1, 1));
+        // Only in the unfiltered list: the card returns to the first stack's start.
+        let (restore, game) = found(&state, 3).unwrap();
+        assert_eq!((restore, game.id), (Target::StackCard(0, 0), 3));
+        assert!(found(&state, 99).is_none());
+        // The return is consumed only once the game is resolved.
+        let launch = state.begin_stream(StreamClient::Moonlight);
+        state.note_departure();
+        assert!(
+            matches!(state.finish_return(launch, 4), Return::Game(Target::StackCard(1, 1), g) if g.id == 4)
+        );
+        assert_eq!(state.stream_launched, None);
+        let launch = state.begin_stream(StreamClient::Moonlight);
+        assert!(matches!(state.finish_return(launch, 3), Return::Game(_, g) if g.id == 3));
+        // Loaded list without the game: nothing to show, and the return ends.
+        let launch = state.begin_stream(StreamClient::Moonlight);
+        assert!(matches!(state.finish_return(launch, 99), Return::Unlisted));
+        assert_eq!(state.stream_launched, None);
+        // List not loaded yet: that proves nothing, so the return stays open.
+        state.moonlight_items.clear();
+        state.stack_items = vec![vec![], vec![]];
+        let launch = state.begin_stream(StreamClient::Moonlight);
+        state.note_departure();
+        assert!(matches!(state.finish_return(launch, 3), Return::Ignore));
+        assert_eq!(state.stream_launched, Some(StreamClient::Moonlight));
+        assert_eq!(state.stream_return_check(), Some(launch));
+        state.moonlight_items = vec![item(3)];
+        assert!(matches!(state.finish_return(launch, 3), Return::Game(_, g) if g.id == 3));
+    }
+    #[test]
+    fn leaving_a_waiting_game_or_unpairing_abandons_the_wake() {
+        use crate::state::{GameCard, Page, STACKS_SECTION, SettingsLevel, Target};
+        // Closing the game card.
+        let mut state = paired_state();
+        state.game = Some(GameCard::new(
+            &item(7),
+            "BEAST",
+            false,
+            false,
+            Target::StackCard(0, 0),
+        ));
+        let request = state.wait_for_pc(7);
+        assert!(state.wake_is_current(request));
+        state.close_game();
+        assert!(!state.wake_is_current(request));
+        assert_eq!(state.moonlight_pending, None);
+        assert_eq!(state.moonlight_status, None);
+        // The PC then answers: nothing is left to launch.
+        assert_eq!(state.take_pending_play(), None);
+        // Unpairing from the Games stack settings.
+        let mut state = paired_state();
+        state.preferences.stacks = vec![games_stack()];
+        state.stack_items = vec![vec![]];
+        state.page = Page::Settings;
+        state.section = STACKS_SECTION;
+        state.settings_level = SettingsLevel::StackConfig(0);
+        let request = state.wait_for_pc(7);
+        state.focus = Target::StackOpt(6);
+        state.activate();
+        assert!(!state.preferences.moonlight.paired);
+        assert!(!state.wake_is_current(request));
+        assert_eq!(state.take_pending_play(), None);
+    }
+    #[test]
+    fn a_wake_that_gave_up_cannot_start_the_play_later() {
+        let mut state = paired_state();
+        let request = state.wait_for_pc(7);
+        assert!(state.wake_is_current(request));
+        state.wake_failed("PC did not wake within 30 seconds".into());
+        assert_eq!(
+            state.moonlight_status.as_deref(),
+            Some("PC did not wake within 30 seconds")
+        );
+        assert!(!state.wake_is_current(request), "a late answer is stale");
+        // A probe finding the PC online minutes later starts nothing.
+        assert_eq!(state.take_pending_play(), None);
+        // A newer Play numbers its own wake.
+        let newer = state.wait_for_pc(8);
+        assert!(state.wake_is_current(newer));
+        assert_eq!(state.take_pending_play(), Some(8));
     }
     #[test]
     fn a_waiting_play_keeps_launching_its_own_app() {
@@ -2077,6 +2235,7 @@ mod tests {
         assert!(state.launching);
         assert!(state.stream_return_check().is_none(), "not paired");
         state.preferences.moonlight.paired = true;
+        state.note_departure();
         assert!(state.stream_return_check().is_some());
         // Nightjar streams a host of its own: its return must not resume or
         // close a game that happens to run on Luma's PC.
@@ -2084,6 +2243,7 @@ mod tests {
         assert!(state.stream_return_check().is_none());
         // The remembered app counts, not the current setting.
         state.begin_stream(StreamClient::Moonlight);
+        state.note_departure();
         state.preferences.stream_client = StreamClient::Nightjar;
         assert!(state.stream_return_check().is_some());
         state.begin_stream(StreamClient::Nightjar);

@@ -2035,6 +2035,85 @@ fn streaming_app_row_scrolls_into_view_with_many_hosts() {
 }
 
 #[test]
+fn stream_launches_and_returns_interleave_safely() {
+    use crate::{moonlight::StreamClient, platform::Response, state::Return};
+    let item = |id| crate::stacks::StackItem {
+        id,
+        title: format!("Game {id}"),
+        poster: None,
+    };
+    let mut state = ready();
+    state.preferences.moonlight.paired = true;
+    state.preferences.stacks = vec![crate::stacks::StackConfig {
+        source: "moonlight".into(),
+        ..Default::default()
+    }];
+    state.stack_items = vec![vec![item(2)]];
+    state.moonlight_items = vec![item(2)];
+
+    // Moonlight opens; a focus event while Luma is still up is not the return.
+    let first = state.begin_stream(StreamClient::Moonlight);
+    assert_eq!(state.stream_return_check(), None);
+    crate::launch_response(&mut state, Response::StreamLaunched(first, Ok(())));
+    assert_eq!(state.stream_return_check(), None);
+    // Luma leaves, and an ordinary app fails to open meanwhile.
+    state.note_departure();
+    crate::launch_response(&mut state, Response::Launched(Err("boom".into())));
+    assert_eq!(state.stream_launched, Some(StreamClient::Moonlight));
+    // Back on screen: the check runs, and its answer shows the running game once.
+    let check = state.stream_return_check().expect("return check");
+    assert_eq!(check, first);
+    assert!(matches!(state.finish_return(check, 2), Return::Game(_, g) if g.id == 2));
+    assert_eq!(state.stream_return_check(), None, "a later focus event");
+    assert!(matches!(state.finish_return(check, 2), Return::Ignore));
+
+    // Moonlight, then Nightjar while the first check is still in flight.
+    let second = state.begin_stream(StreamClient::Moonlight);
+    state.note_departure();
+    let in_flight = state.stream_return_check().expect("return check");
+    assert_eq!(in_flight, second);
+    let nightjar = state.begin_stream(StreamClient::Nightjar);
+    assert!(matches!(state.finish_return(in_flight, 2), Return::Ignore));
+    assert_eq!(state.stream_launched, Some(StreamClient::Nightjar));
+    // The first launch's late failure does not clear the newer one either.
+    crate::launch_response(
+        &mut state,
+        Response::StreamLaunched(second, Err("x".into())),
+    );
+    assert_eq!(state.stream_launched, Some(StreamClient::Nightjar));
+    // Nightjar never gets a Luma return check, however often focus changes.
+    state.note_departure();
+    assert_eq!(state.stream_return_check(), None);
+    // Its own failure ends it.
+    crate::launch_response(
+        &mut state,
+        Response::StreamLaunched(nightjar, Err("x".into())),
+    );
+    assert_eq!(state.stream_launched, None);
+}
+
+#[test]
+fn only_the_matching_stream_launch_failure_clears_the_marker() {
+    use crate::{moonlight::StreamClient, platform::Response};
+    let mut state = ready();
+    state.preferences.moonlight.paired = true;
+    let old = state.begin_stream(StreamClient::Moonlight);
+    let newer = state.begin_stream(StreamClient::Moonlight);
+    // A web player or ordinary app failing leaves the marker alone.
+    crate::launch_response(&mut state, Response::Launched(Err("web player".into())));
+    assert_eq!(state.stream_launched, Some(StreamClient::Moonlight));
+    // An older stream launch failing after a newer one began leaves it too.
+    crate::launch_response(&mut state, Response::StreamLaunched(old, Err("x".into())));
+    assert_eq!(state.stream_launched, Some(StreamClient::Moonlight));
+    // The matching failure clears it, and a successful open does not.
+    crate::launch_response(&mut state, Response::StreamLaunched(newer, Ok(())));
+    assert_eq!(state.stream_launched, Some(StreamClient::Moonlight));
+    crate::launch_response(&mut state, Response::StreamLaunched(newer, Err("x".into())));
+    assert_eq!(state.stream_launched, None);
+    assert!(!state.launching);
+}
+
+#[test]
 fn search_again_returns_the_host_list_to_the_top() {
     use crate::state::{STACKS_SECTION, SettingsLevel};
     let mut state = ready();

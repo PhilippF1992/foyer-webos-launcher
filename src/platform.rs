@@ -34,10 +34,12 @@ pub fn redirect_to_home() -> Result<bool, String> {
 pub enum Request {
     Refresh,
     Launch(String),
+    /// The last number is the stream launch it answers to (`State::begin_stream`).
     MoonlightLaunch(
         crate::moonlight::StreamClient,
         crate::moonlight::MoonlightLink,
         i64,
+        u64,
     ),
     /// Close another app (best effort; webOS may refuse without root).
     CloseApp(String),
@@ -52,6 +54,8 @@ pub enum Request {
 pub enum Response {
     Inventory(Result<(Inventory, Option<String>), String>),
     Launched(Result<(), String>),
+    /// A streaming app opened (or not) for the stream launch with this number.
+    StreamLaunched(u64, Result<(), String>),
     /// `None` when Homebrew Channel has no root: Luma runs as a plain app.
     Root(Result<Option<RootStatus>, String>),
     /// (HDMI port number, picture present).
@@ -129,15 +133,16 @@ impl Platform {
                     } else {
                         Ok(())
                     }),
-                    Request::MoonlightLaunch(client, link, id) => {
-                        Response::Launched(if webos {
+                    Request::MoonlightLaunch(client, link, id, launch) => Response::StreamLaunched(
+                        launch,
+                        if webos {
                             call("luna://com.webos.applicationManager/launch",
                             json!({"id":client.app_id(),"params":client.launch_params(&link,id)}))
                         .map(|_| ())
                         } else {
                             Ok(())
-                        })
-                    }
+                        },
+                    ),
                     Request::CloseApp(id) => {
                         if webos && valid_app_id(&id) {
                             let _ = call(

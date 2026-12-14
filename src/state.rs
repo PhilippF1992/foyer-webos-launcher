@@ -291,6 +291,19 @@ pub struct Control {
     /// and must not be clickable either.
     pub clip: Option<Rect>,
 }
+/// What the answer of a return check came to.
+#[derive(Debug)]
+pub enum Return {
+    /// Not for the current launch, or the game cannot be found yet: nothing
+    /// happens and the return stays open.
+    Ignore,
+    /// No game runs.
+    NoGame,
+    /// A game runs that Luma does not list.
+    Unlisted,
+    /// The running game and the card to focus when it closes.
+    Game(Target, crate::stacks::StackItem),
+}
 impl Control {
     /// Whether a pointer at (x, y) is over the visible part of the row.
     pub fn visible_at(&self, x: f32, y: f32) -> bool {
@@ -496,6 +509,9 @@ pub struct State {
     pub stream_launched: Option<crate::moonlight::StreamClient>,
     /// Counts stream launches; a return check answers only the latest one.
     pub stream_generation: u64,
+    /// Luma left the foreground after the last stream launch. Focus events
+    /// before that are not a return.
+    pub stream_departed: bool,
     /// Counts waits for the PC; wake progress of an older one is dropped.
     pub wake_request: u64,
     pub game: Option<GameCard>,
@@ -704,6 +720,7 @@ impl State {
             moonlight_pending: None,
             stream_launched: None,
             stream_generation: 0,
+            stream_departed: false,
             wake_request: 0,
             game: None,
             game_closing: None,
@@ -1126,15 +1143,35 @@ impl State {
     pub fn wake_is_current(&self, request: u64) -> bool {
         self.moonlight_pending.is_some() && request == self.wake_request
     }
-    /// Luma is opening `client`: remember it for the return check.
-    pub fn begin_stream(&mut self, client: crate::moonlight::StreamClient) {
+    /// The wake gave up: the Play does not wait any more, so a later sign of the
+    /// PC cannot start it unasked.
+    pub fn wake_failed(&mut self, message: String) {
+        self.moonlight_pending = None;
+        self.wake_request += 1;
+        self.moonlight_status = Some(message);
+    }
+    /// Luma is opening `client`: remember it for the return check. Returns the
+    /// launch number, which the open and the return check answer to.
+    pub fn begin_stream(&mut self, client: crate::moonlight::StreamClient) -> u64 {
         self.launching = true;
         self.stream_launched = Some(client);
+        self.stream_departed = false;
         self.stream_generation += 1;
+        self.stream_generation
     }
-    /// The app did not open: nothing is streaming, so nothing to check on return.
-    pub fn stream_launch_failed(&mut self) {
-        self.stream_launched = None;
+    /// The app of stream launch `launch` did not open: nothing is streaming, so
+    /// nothing to check on return. A newer launch is none of its business.
+    pub fn stream_launch_failed(&mut self, launch: u64) {
+        if launch == self.stream_generation {
+            self.stream_launched = None;
+        }
+    }
+    /// Luma lost the screen. Only after that can getting it back be a return
+    /// from the stream; a focus event before the app opens is not.
+    pub fn note_departure(&mut self) {
+        if self.stream_launched.is_some() {
+            self.stream_departed = true;
+        }
     }
     /// The PC is awake: the game of a waiting Play, if its app is still the
     /// chosen one.
@@ -1148,6 +1185,7 @@ impl State {
     /// Returns the launch the check is for.
     pub fn stream_return_check(&self) -> Option<u64> {
         (self.preferences.moonlight.paired
+            && self.stream_departed
             && self
                 .stream_launched
                 .is_some_and(crate::moonlight::StreamClient::takes_game))
@@ -1156,16 +1194,58 @@ impl State {
     /// A return check answered. Only the latest launch's first answer counts: it
     /// ends the return, so later focus changes do not reopen the game card, and
     /// a slow answer from an older launch cannot touch a newer stream.
-    pub fn take_stream_return(&mut self, launch: u64) -> bool {
+    pub fn finish_return(&mut self, launch: u64, running: i64) -> Return {
         if launch != self.stream_generation || self.stream_launched.is_none() {
-            return false;
+            return Return::Ignore;
+        }
+        if running == 0 {
+            self.stream_launched = None;
+            return Return::NoGame;
+        }
+        if let Some((restore, item)) = self.find_running_game(running) {
+            self.stream_launched = None;
+            return Return::Game(restore, item);
+        }
+        // The game is in none of the Games stacks nor the Apollo list. Before the
+        // list is loaded that proves nothing: keep the return for the next focus.
+        if self.moonlight_items.is_empty() {
+            return Return::Ignore;
         }
         self.stream_launched = None;
-        true
+        Return::Unlisted
+    }
+    /// The running game: from a Games stack that shows it (the card returns to
+    /// its place there), else from the whole Apollo list, which a stack's
+    /// filter may leave it out of.
+    pub fn find_running_game(&self, id: i64) -> Option<(Target, crate::stacks::StackItem)> {
+        let rows = self
+            .preferences
+            .stacks
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.source == "moonlight")
+            .map(|(row, _)| row);
+        let mut first = None;
+        for row in rows {
+            let items = self.stack_items.get(row).map_or(&[][..], Vec::as_slice);
+            if let Some(index) = items.iter().position(|i| i.id == id) {
+                return Some((Target::StackCard(row, index), items[index].clone()));
+            }
+            if first.is_none() && !items.is_empty() {
+                first = Some(row);
+            }
+        }
+        let item = self.moonlight_items.iter().find(|i| i.id == id)?;
+        Some((
+            first.map_or(Target::Nav(0), |row| Target::StackCard(row, 0)),
+            item.clone(),
+        ))
     }
     /// Close the game card: focus goes back to its Home card, which has not
     /// moved, and the card fades out over it.
     pub fn close_game(&mut self) {
+        // Leaving a game that waits for its PC abandons the wait.
+        self.cancel_pending_play();
         if let Some(g) = self.game.take() {
             self.focus = g.restore.clone();
             self.game_closing = Some((Box::new(g), Instant::now()));
@@ -4027,6 +4107,7 @@ impl State {
                         }
                         5 => {
                             self.preferences.moonlight = Default::default();
+                            self.cancel_pending_play();
                             for (j, s) in self.preferences.stacks.iter().enumerate() {
                                 if s.source == "moonlight"
                                     && let Some(v) = self.stack_items.get_mut(j)

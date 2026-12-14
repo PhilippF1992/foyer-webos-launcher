@@ -363,11 +363,12 @@ fn effects(
                         .launch_now(state.moonlight_online)
                     {
                         if platform.webos {
-                            state.begin_stream(state.preferences.stream_client);
+                            let launch = state.begin_stream(state.preferences.stream_client);
                             platform.send(Request::MoonlightLaunch(
                                 state.preferences.stream_client,
                                 state.preferences.moonlight.clone(),
                                 id,
+                                launch,
                             ));
                         } else {
                             state.notify(format!(
@@ -1215,6 +1216,64 @@ fn moonlight_service() -> &'static moonlight::Service {
         moonlight::Service::new(cache)
     })
 }
+/// A launch finished. Only the failure of the stream launch that is still the
+/// latest ends the return; any other app failing is none of its business.
+fn launch_response(state: &mut State, response: Response) {
+    match response {
+        Response::StreamLaunched(launch, result) => {
+            if result.is_err() {
+                state.stream_launch_failed(launch);
+            }
+            launched(state, result);
+        }
+        Response::Launched(result) => launched(state, result),
+        _ => {}
+    }
+}
+
+/// A launch finished: the busy flag ends, and a failure is shown.
+fn launched(state: &mut State, result: Result<(), String>) {
+    state.launching = false;
+    match result {
+        Err(error) => {
+            eprintln!("{error}");
+            if error == platform::INSTALL_PLAYER_MESSAGE {
+                state.notify(platform::INSTALL_PLAYER_MESSAGE);
+            } else {
+                state.notify(state.preferences.language.t("appOpenError"));
+            }
+        }
+        Ok(()) => {
+            state.notice = None;
+            state.dirty = true;
+        }
+    }
+}
+
+/// The PC is reachable (or not): a Play that waited for it opens its app.
+fn host_online(state: &mut State, platform: &Platform, online: bool) {
+    state.moonlight_online = online;
+    if let Some(game) = state.game.as_mut() {
+        game.online = online;
+    }
+    if online && let Some(id) = state.take_pending_play() {
+        if platform.webos {
+            let launch = state.begin_stream(state.preferences.stream_client);
+            platform.send(Request::MoonlightLaunch(
+                state.preferences.stream_client,
+                state.preferences.moonlight.clone(),
+                id,
+                launch,
+            ));
+        } else {
+            state.notify(format!(
+                "Desktop preview: would launch {}",
+                state.preferences.stream_client.label()
+            ));
+        }
+    }
+}
+
 fn moonlight_tick(state: &mut State, preferences_path: &std::path::Path, platform: &Platform) {
     if let Ok(rx) = steam_service().receiver.try_lock() {
         while let Ok((id, info)) = rx.try_recv() {
@@ -1290,29 +1349,21 @@ fn moonlight_tick(state: &mut State, preferences_path: &std::path::Path, platfor
                     state.moonlight_status = Some(message);
                 }
             }
-            moonlight::Update::HostOnline(online) => {
-                state.moonlight_online = online;
-                if let Some(game) = state.game.as_mut() {
-                    game.online = online;
-                }
-                if online && let Some(id) = state.take_pending_play() {
-                    if platform.webos {
-                        state.begin_stream(state.preferences.stream_client);
-                        platform.send(Request::MoonlightLaunch(
-                            state.preferences.stream_client,
-                            state.preferences.moonlight.clone(),
-                            id,
-                        ));
-                    } else {
-                        state.notify(format!(
-                            "Desktop preview: would launch {}",
-                            state.preferences.stream_client.label()
-                        ));
-                    }
+            moonlight::Update::WakeOnline(request) => {
+                if state.wake_is_current(request) {
+                    host_online(state, platform, true);
                 }
             }
+            moonlight::Update::WakeFailed(request, message) => {
+                if state.wake_is_current(request) {
+                    state.wake_failed(message.clone());
+                    state.notify(message);
+                }
+            }
+            moonlight::Update::HostOnline(online) => host_online(state, platform, online),
             moonlight::Update::Paired(link) => {
                 state.preferences.moonlight = link;
+                state.cancel_pending_play();
                 let existing = state
                     .preferences
                     .stacks
@@ -1351,33 +1402,23 @@ fn moonlight_tick(state: &mut State, preferences_path: &std::path::Path, platfor
                     state.preferences.moonlight.clone(),
                 ));
             }
-            moonlight::Update::Running(_, launch) if !state.take_stream_return(launch) => {}
-            moonlight::Update::Running(id, _) => {
-                if id == 0 {
-                    if let Some(game) = state.game.as_mut() {
-                        game.running = false;
+            moonlight::Update::Running(id, launch) => {
+                match state.finish_return(launch, id) {
+                    state::Return::Ignore => {}
+                    state::Return::NoGame => {
+                        if let Some(game) = state.game.as_mut() {
+                            game.running = false;
+                        }
                     }
-                } else {
-                    let item = state
-                        .preferences
-                        .stacks
-                        .iter()
-                        .position(|s| s.source == "moonlight")
-                        .and_then(|row| state.stack_items.get(row).map(|items| (row, items)))
-                        .and_then(|(row, items)| {
-                            items
-                                .iter()
-                                .position(|i| i.id == id)
-                                .map(|index| (row, index, items[index].clone()))
-                        });
-                    if let Some((row, index, item)) = item {
+                    state::Return::Unlisted => {}
+                    state::Return::Game(restore, item) => {
                         let hdr = state.moonlight_games.iter().any(|g| g.id == id && g.hdr);
                         let mut card = state::GameCard::new(
                             &item,
                             &state.preferences.moonlight.host_name,
                             true,
                             hdr,
-                            Target::StackCard(row, index),
+                            restore,
                         );
                         card.running = true;
                         if !state.game_info.contains_key(&id) {
@@ -2811,23 +2852,8 @@ fn run() -> Result<(), String> {
                     }
                     state.dirty = true;
                 }
-                Response::Launched(result) => {
-                    state.launching = false;
-                    match result {
-                        Err(error) => {
-                            state.stream_launch_failed();
-                            eprintln!("{error}");
-                            if error == platform::INSTALL_PLAYER_MESSAGE {
-                                state.notify(platform::INSTALL_PLAYER_MESSAGE);
-                            } else {
-                                state.notify(state.preferences.language.t("appOpenError"));
-                            }
-                        }
-                        Ok(()) => {
-                            state.notice = None;
-                            state.dirty = true;
-                        }
-                    }
+                response @ (Response::Launched(_) | Response::StreamLaunched(..)) => {
+                    launch_response(&mut state, response)
                 }
             }
         }
@@ -3106,6 +3132,7 @@ fn run() -> Result<(), String> {
                 } if window_id == window.id() => match win_event {
                     WindowEvent::Hidden | WindowEvent::Minimized => {
                         visible = false;
+                        state.note_departure();
                         press = None;
                         drag = None;
                         if matches!(state.overlay, Some(Overlay::SystemKeyboard)) {
@@ -3113,7 +3140,10 @@ fn run() -> Result<(), String> {
                         }
                         profile.pause();
                     }
-                    WindowEvent::FocusLost => press = None,
+                    WindowEvent::FocusLost => {
+                        press = None;
+                        state.note_departure();
+                    }
                     WindowEvent::Shown | WindowEvent::Restored | WindowEvent::FocusGained => {
                         visible = true;
                         state.dirty = true;
