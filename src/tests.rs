@@ -1922,6 +1922,61 @@ fn tvos_settings_scene_never_uses_small_body_text() {
 }
 
 #[test]
+fn streaming_app_row_scrolls_into_view_with_many_hosts() {
+    use crate::state::{STACKS_SECTION, SettingsLevel};
+    // The settings glass panel (TOP 184, MAX_HEIGHT 808) minus the list clip inset.
+    let (top, bottom) = (184. + 16., 184. + 808. - 16.);
+    for hosts in [0, 1, 2, 4, 5, 8, 12] {
+        let mut state = ready();
+        state.page = Page::Settings;
+        state.section = STACKS_SECTION;
+        state.settings_level = SettingsLevel::MoonlightHosts;
+        for i in 0..hosts {
+            state.moonlight_hosts.push(crate::moonlight::Host {
+                name: format!("PC {i}"),
+                address: format!("192.168.1.{i}"),
+                ..Default::default()
+            });
+        }
+        let row = Target::MoonlightHost(hosts + 2);
+        state.focus(Target::MoonlightHost(0), &controls(&state));
+        // Down through every host and row: the focused row stays reachable.
+        for step in 0..hosts + 2 {
+            state.direction(Direction::Down, &controls(&state));
+            state.scroll = state.scroll_goal;
+            let rect = controls(&state)
+                .into_iter()
+                .find(|c| c.target == state.focus)
+                .unwrap_or_else(|| panic!("no control for {:?}", state.focus))
+                .rect;
+            assert!(
+                rect.y >= top && rect.y + rect.h <= bottom,
+                "{hosts} hosts, step {step}: {:?} at {}..{} leaves the panel",
+                state.focus,
+                rect.y,
+                rect.y + rect.h
+            );
+        }
+        assert_eq!(state.focus, row, "{hosts} hosts");
+        if hosts >= 5 {
+            // Seven rows fit above the focus margin; the Streaming app row is row hosts + 2.
+            assert!(state.scroll > 0., "{hosts} hosts scroll the list");
+        } else {
+            assert_eq!(state.scroll, 0., "{hosts} hosts fit without scrolling");
+        }
+        // Row clipped to the panel when drawn.
+        let rendered = scene(&state);
+        assert!(
+            rendered
+                .draw
+                .iter()
+                .any(|d| matches!(d, crate::renderer::Draw::Clip(Some(_)))),
+            "{hosts} hosts: host list is clipped to the panel"
+        );
+    }
+}
+
+#[test]
 fn tvos_category_toggle_keeps_prefs_and_source_selection() {
     use crate::state::SettingsLevel;
     let mut state = ready();
