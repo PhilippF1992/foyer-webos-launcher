@@ -4,30 +4,30 @@
 # power state and opens Luma each time the TV comes back to Active.
 # LG system apps are not changed.
 # Installed and switched by Luma Settings › System › Root features.
-# Disable: touch /var/lib/webosbrew/luma-philippfreese-autostart-disabled
+# Disable: touch /var/lib/webosbrew/foyer-autostart-disabled
 if [ -z "$LUMA_WAKE_CHILD" ]; then
-  LUMA_WAKE_CHILD=1 nohup "$0" > /tmp/luma-philippfreese-wake.log 2>&1 < /dev/null &
+  LUMA_WAKE_CHILD=1 nohup "$0" > /tmp/foyer-wake.log 2>&1 < /dev/null &
   exit 0
 fi
-pidfile=/tmp/luma-philippfreese-wake.pid
+pidfile=/tmp/foyer-wake.pid
 if [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
   exit 0
 fi
 echo $$ > "$pidfile"
-app=/media/developer/apps/usr/palm/applications/com.philippfreese.luma/appinfo.json
+app=/media/developer/apps/usr/palm/applications/com.philippfreese.foyer/appinfo.json
 
 open_luma() {
-  [ -e /var/lib/webosbrew/luma-philippfreese-autostart-disabled ] && return
+  [ -e /var/lib/webosbrew/foyer-autostart-disabled ] && return
   [ -f "$app" ] || return
   for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     # Launch first: right after resume the foreground report can be stale.
-    reply=$(luna-send -n 1 luna://com.webos.service.applicationManager/launch '{"id":"com.philippfreese.luma"}')
+    reply=$(luna-send -n 1 luna://com.webos.service.applicationManager/launch '{"id":"com.philippfreese.foyer"}')
     echo "$(date '+%T') wake attempt $attempt: $reply"
     sleep 1
     active=$(luna-send -n 1 luna://com.webos.applicationManager/getForegroundAppInfo '{}')
     echo "$(date '+%T') foreground: $active"
     case "$active" in
-      *'"appId":"com.philippfreese.luma"'*) [ "$attempt" -ge 3 ] && return ;;
+      *'"appId":"com.philippfreese.foyer"'*) [ "$attempt" -ge 3 ] && return ;;
     esac
   done
 }

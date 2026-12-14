@@ -7,7 +7,7 @@ use std::io::Read;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub const FLAG: &str = "/media/developer/com.philippfreese.luma/moonlight-quit";
+pub const FLAG: &str = "/media/developer/com.philippfreese.foyer/moonlight-quit";
 const MOONLIGHT: &str = "com.limelight.webos";
 const BTN_SELECT: u16 = 0x13a;
 const BTN_START: u16 = 0x13b;
@@ -121,7 +121,7 @@ pub fn run() -> ! {
                     let _ = std::fs::write(FLAG, b"1");
                     luna(
                         "luna://com.webos.service.applicationManager/launch",
-                        "{\"id\":\"com.philippfreese.luma\"}",
+                        "{\"id\":\"com.philippfreese.foyer\"}",
                     );
                 }
             }
