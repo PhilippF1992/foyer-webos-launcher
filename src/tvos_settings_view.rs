@@ -60,12 +60,10 @@ fn scrolled_cell(state: &State, index: usize) -> Rect {
 }
 /// Rows that scroll stay inside the right glass panel.
 fn clip_list(out: &mut Scene) {
-    out.draw.push(Draw::Clip(Some(Rect::new(
-        RIGHT + S16,
-        TOP + S16,
-        WIDTH - S32,
-        MAX_HEIGHT - S32,
-    ))));
+    out.draw.push(Draw::Clip(Some(list_clip())));
+}
+fn list_clip() -> Rect {
+    Rect::new(RIGHT + S16, TOP + S16, WIDTH - S32, MAX_HEIGHT - S32)
 }
 fn list_cell(index: usize) -> Rect {
     Rect::new(
@@ -1622,8 +1620,25 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
         "Moonlight",
         "Find a Sunshine PC on your network",
     );
+    // Progress and errors sit under the logo: they have no row to scroll to.
+    if let Some(status) = &state.moonlight_status {
+        let group_h = 288. + S24 + 44. + S8 + 40.;
+        out.text(
+            status,
+            Rect::new(
+                LEFT + S24,
+                TOP + (MAX_HEIGHT - group_h) / 2. + group_h + S24,
+                LEFT_W - 2. * S24,
+                105.,
+            ),
+            text(25., 500, 0.),
+            c(0xffffff, 0.75),
+            true,
+        );
+    }
     out.settings_sidebar_range = start..out.draw.len();
     clip_list(out);
+    let first = out.controls.len();
     for (i, host) in state.moonlight_hosts.iter().enumerate() {
         let detail = if host.online {
             format!("{} · Online", host.address)
@@ -1692,20 +1707,7 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
             partial: false,
         },
     );
-    if let Some(status) = &state.moonlight_status {
-        out.text(
-            status,
-            Rect::new(
-                RIGHT + S32,
-                scrolled_cell(state, n + 3).y + S16,
-                WIDTH - 2. * S32,
-                105.,
-            ),
-            text(25., 500, 0.),
-            c(0xffffff, 0.75),
-            false,
-        );
-    }
+    out.clip_controls(first, list_clip());
     out.draw.push(Draw::Clip(None));
     if n <= 2 {
         moonlight_steps(out, state);

@@ -195,6 +195,7 @@ pub(super) fn block(
                 target,
                 rect: r,
                 scrollable: true,
+                clip: None,
             },
         );
     }

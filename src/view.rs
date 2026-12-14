@@ -337,7 +337,14 @@ impl Scene {
             target,
             rect,
             scrollable,
+            clip: None,
         });
+    }
+    /// Controls from `first` on are drawn inside `clip`, which also bounds clicks.
+    fn clip_controls(&mut self, first: usize, clip: Rect) {
+        for control in &mut self.controls[first..] {
+            control.clip = Some(clip);
+        }
     }
     fn ring(&mut self, rect: Rect, radius: f32) {
         self.border(rect.inset(-6.9), radius + 6.9, 3.7, c(0xffffff, 0.10));

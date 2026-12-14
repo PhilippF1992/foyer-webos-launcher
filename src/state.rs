@@ -287,6 +287,15 @@ pub struct Control {
     pub target: Target,
     pub rect: Rect,
     pub scrollable: bool,
+    /// The list panel this row is drawn inside: what lies outside it is not shown
+    /// and must not be clickable either.
+    pub clip: Option<Rect>,
+}
+impl Control {
+    /// Whether a pointer at (x, y) is over the visible part of the row.
+    pub fn visible_at(&self, x: f32, y: f32) -> bool {
+        self.rect.contains(x, y) && self.clip.is_none_or(|clip| clip.contains(x, y))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -3749,6 +3758,9 @@ impl State {
                     return vec![Effect::Save];
                 }
                 self.moonlight_hosts.clear();
+                // The rows below are gone; pointer mode does not reveal focus.
+                self.scroll = 0.;
+                self.scroll_goal = 0.;
                 self.moonlight_discovery_start = Some(Instant::now());
                 self.moonlight_status = Some("Searching for PCs…".into());
                 self.focus = Target::MoonlightHost(0);

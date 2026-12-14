@@ -1938,6 +1938,8 @@ fn streaming_app_row_scrolls_into_view_with_many_hosts() {
                 ..Default::default()
             });
         }
+        let status = "No PCs found. Check Sunshine and make sure your PC is on the same network.";
+        state.moonlight_status = Some(status.into());
         let row = Target::MoonlightHost(hosts + 2);
         state.focus(Target::MoonlightHost(0), &controls(&state));
         // Down through every host and row: the focused row stays reachable.
@@ -1964,16 +1966,97 @@ fn streaming_app_row_scrolls_into_view_with_many_hosts() {
         } else {
             assert_eq!(state.scroll, 0., "{hosts} hosts fit without scrolling");
         }
-        // Row clipped to the panel when drawn.
+        // The list itself is clipped to the panel; the page has other clips.
         let rendered = scene(&state);
+        let mut clip = None;
+        let (mut streaming_app_clip, mut status_at) = (None, None);
+        for d in &rendered.draw {
+            match d {
+                crate::renderer::Draw::Clip(c) => clip = *c,
+                crate::renderer::Draw::Text(label, ..) if label == "Streaming app" => {
+                    streaming_app_clip = Some(clip);
+                }
+                crate::renderer::Draw::Text(label, rect, ..) if label == status => {
+                    status_at = Some((clip, *rect));
+                }
+                _ => {}
+            }
+        }
+        let list = streaming_app_clip
+            .unwrap_or_else(|| panic!("{hosts} hosts: no Streaming app row drawn"))
+            .unwrap_or_else(|| panic!("{hosts} hosts: Streaming app row is not clipped"));
+        assert_eq!(
+            (list.y, list.y + list.h),
+            (top, bottom),
+            "{hosts} hosts: clip is the list panel"
+        );
+        // The status has no row to scroll to, so it stays out of the list: fully
+        // inside the left panel, unclipped, never under the list.
+        let (status_clip, status_rect) =
+            status_at.unwrap_or_else(|| panic!("{hosts} hosts: status not drawn"));
+        assert_ne!(
+            status_clip,
+            Some(list),
+            "{hosts} hosts: status is outside the list clip"
+        );
         assert!(
-            rendered
-                .draw
-                .iter()
-                .any(|d| matches!(d, crate::renderer::Draw::Clip(Some(_)))),
-            "{hosts} hosts: host list is clipped to the panel"
+            status_rect.x + status_rect.w <= list.x
+                && status_rect.y >= top
+                && status_rect.y + status_rect.h <= bottom,
+            "{hosts} hosts: status {status_rect:?} is outside the left panel"
+        );
+        // Rows scrolled out of the list cannot be clicked where nothing is drawn.
+        let mut hidden = 0;
+        for control in rendered
+            .controls
+            .iter()
+            .filter(|c| matches!(c.target, Target::MoonlightHost(_)))
+        {
+            assert_eq!(control.clip, Some(list), "{:?}", control.target);
+            let (x, above) = (control.rect.x + 10., control.rect.y + 2.);
+            let below = control.rect.y + control.rect.h - 2.;
+            for y in [above, below] {
+                let inside = y >= top && y < bottom;
+                assert_eq!(
+                    control.visible_at(x, y),
+                    inside,
+                    "{hosts} hosts: {:?} at y {y}",
+                    control.target
+                );
+                hidden += usize::from(!inside);
+            }
+        }
+        assert_eq!(
+            hidden > 0,
+            hosts >= 8,
+            "{hosts} hosts: hidden edges {hidden}"
         );
     }
+}
+
+#[test]
+fn search_again_returns_the_host_list_to_the_top() {
+    use crate::state::{STACKS_SECTION, SettingsLevel};
+    let mut state = ready();
+    state.page = Page::Settings;
+    state.section = STACKS_SECTION;
+    state.settings_level = SettingsLevel::MoonlightHosts;
+    for i in 0..12 {
+        state.moonlight_hosts.push(crate::moonlight::Host {
+            name: format!("PC {i}"),
+            ..Default::default()
+        });
+    }
+    // The pointer scrolled to the bottom and clicks Search again (row hosts + 1).
+    state.scroll = 600.;
+    state.scroll_goal = 600.;
+    state.focus = Target::MoonlightHost(13);
+    assert!(matches!(
+        state.activate().as_slice(),
+        [Effect::MoonlightDiscover(_)]
+    ));
+    assert!(state.moonlight_hosts.is_empty());
+    assert_eq!((state.scroll, state.scroll_goal), (0., 0.));
 }
 
 #[test]

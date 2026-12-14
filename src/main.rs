@@ -4137,7 +4137,7 @@ fn hit(
         .iter()
         .rev()
         .find(|control| {
-            control.rect.contains(x, y)
+            control.visible_at(x, y)
                 && (!control.scrollable
                     || ((state::HOME_VIEWPORT_LEFT..state::HOME_VIEWPORT_RIGHT).contains(&x)
                         && y >= 108.8
