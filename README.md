@@ -39,7 +39,7 @@ Free and open source (MIT). Fork it, change it, ship it.
 **Games (Moonlight)**
 
 - Your Steam library from a PC running Sunshine or Apollo, shown as a stack with Steam artwork.
-- Game pages work like movie pages. **Play** opens the stream in Moonlight.
+- Game pages work like movie pages. **Play** opens the stream in Moonlight, or in [Nightjar](https://github.com/RamazanKara/nightjar) if you pick it under Settings › Stacks › Streaming app. Nightjar has no deep link yet, so you choose the game inside it.
 
 **Smart Home (Home Assistant)**
 
@@ -171,7 +171,7 @@ Download `com.denisefremov.luma_2.2.160_arm.ipk` from [Releases](../../releases/
 [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) or `ares-install`.
 To play Jellyfin and Plex videos, also install `com.denisefremov.luma.player_0.0.11_all.ipk` from the same release.
 
-To use Moonlight, install Moonlight for webOS and pair it with your PC first, then open Luma.
+To use Moonlight (or Nightjar), install it for webOS and pair it with your PC first, then open Luma.
 
 ## Build from source
 

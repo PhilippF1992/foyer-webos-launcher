@@ -18,7 +18,7 @@ fn rows(state: &State) -> Vec<(String, &'static str, CardShape, Vec<StackItem>, 
         items.truncate(crate::stacks::HOME_ROW_MAX);
         rows.push((
             stack.name.clone(),
-            source_label(&stack.source),
+            source_label(&stack.source, state.preferences.stream_client),
             stack.shape,
             items,
             crate::stacks::has_library(&stack.source),
@@ -168,10 +168,10 @@ fn library_card(out: &mut Scene, assets: &Assets, r: Rect, f: f32) {
 }
 
 /// Where a row comes from, as people know it: media rows are media lists.
-fn source_label(source: &str) -> &'static str {
+fn source_label(source: &str, client: crate::moonlight::StreamClient) -> &'static str {
     match source {
         "media" => "Media",
-        "moonlight" => "Moonlight",
+        "moonlight" => client.label(),
         "jellyfin" => "Jellyfin",
         "plex" => "Plex",
         _ => "",

@@ -1676,12 +1676,27 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
             partial: false,
         },
     );
+    cell(
+        out,
+        state,
+        assets,
+        Target::MoonlightHost(n + 2),
+        list_cell(n + 2),
+        CellContent {
+            name: "Streaming app",
+            value: Some(state.preferences.stream_client.label()),
+            desc: None,
+            chevron: false,
+            checked: false,
+            partial: false,
+        },
+    );
     if let Some(status) = &state.moonlight_status {
         out.text(
             status,
             Rect::new(
                 RIGHT + S32,
-                list_cell(n + 2).y + S16,
+                list_cell(n + 3).y + S16,
                 WIDTH - 2. * S32,
                 105.,
             ),
@@ -1690,7 +1705,7 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
             false,
         );
     }
-    if n <= 3 {
+    if n <= 2 {
         moonlight_steps(out, state);
     }
 }
@@ -1698,15 +1713,24 @@ fn moonlight_hosts(out: &mut Scene, state: &State, assets: &Assets) {
 /// app, so that app must be installed, set up and paired with the PC first.
 fn moonlight_steps(out: &mut Scene, state: &State) {
     let apps = &state.inventory.apps;
-    let missing = !apps.is_empty() && !apps.iter().any(|a| a.id == "com.limelight.webos");
+    let client = state.preferences.stream_client;
+    let missing = !apps.is_empty() && !apps.iter().any(|a| a.id == client.app_id());
+    let name = client.label();
     let steps = [
-        if missing {
-            "1. Install Moonlight from Homebrew Channel. It is not on this TV yet"
-        } else {
-            "1. Install Moonlight from Homebrew Channel"
+        match (client.takes_game(), missing) {
+            (true, true) => {
+                format!("1. Install {name} from Homebrew Channel. It is not on this TV yet")
+            }
+            (true, false) => format!("1. Install {name} from Homebrew Channel"),
+            (false, true) => format!("1. Install {name} on this TV. It is not installed yet"),
+            (false, false) => format!("1. Install {name} on this TV"),
         },
-        "2. Open Moonlight, pair it with your PC and pick resolution, FPS and bitrate",
-        "3. Come back and pair Luma too. The PC asks for a second PIN",
+        if client.takes_game() {
+            format!("2. Open {name}, pair it with your PC and pick resolution, FPS and bitrate")
+        } else {
+            format!("2. Open {name} and pair it with your PC")
+        },
+        "3. Come back and pair Luma too. The PC asks for a second PIN".to_owned(),
     ];
     let line = 44.;
     let x = RIGHT + S32;
@@ -1727,7 +1751,7 @@ fn moonlight_steps(out: &mut Scene, state: &State) {
             c(0xffffff, 0.8)
         };
         out.text(
-            *step,
+            step.as_str(),
             Rect::new(x, y, w, line),
             text(25., 500, 0.),
             ink,
@@ -1764,7 +1788,10 @@ fn moonlight_pin(out: &mut Scene, state: &State, assets: &Assets) {
         out,
         assets,
         &format!("Pair with {name}"),
-        "Luma pairs separately from the Moonlight app",
+        &format!(
+            "Luma pairs separately from the {} app",
+            state.preferences.stream_client.label()
+        ),
     );
     out.settings_sidebar_range = start..out.draw.len();
 
@@ -2233,6 +2260,17 @@ fn stack_config(out: &mut Scene, state: &State, assets: &Assets, i: usize) {
             },
             ("Remove", None, false),
         ];
+        let mut rows = rows.to_vec();
+        if stack.source == "moonlight" {
+            rows.insert(
+                5,
+                (
+                    "Streaming app",
+                    Some(state.preferences.stream_client.label()),
+                    false,
+                ),
+            );
+        }
         for (k, (name, value, chevron)) in rows.into_iter().enumerate() {
             cell(
                 out,

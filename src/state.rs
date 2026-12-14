@@ -2678,7 +2678,7 @@ impl State {
                             7
                         },
                     )),
-                    Target::MoonlightHost(i) => Some((i, self.moonlight_hosts.len() + 2)),
+                    Target::MoonlightHost(i) => Some((i, self.moonlight_hosts.len() + 3)),
                     Target::StackPick(i) => Some((
                         i,
                         match self.settings_level {
@@ -3615,7 +3615,11 @@ impl State {
                 Target::GameWake => return vec![Effect::MoonlightWake],
                 Target::GameQuit => return vec![Effect::MoonlightQuit],
                 Target::GamePlay => {
-                    self.preferences.games.record_play(id);
+                    // A client that cannot be told the game (Nightjar) would make
+                    // "Recently played" claim a game the user may not pick.
+                    if self.preferences.stream_client.takes_game() {
+                        self.preferences.games.record_play(id);
+                    }
                     return vec![
                         Effect::Save,
                         Effect::MoonlightPlay(id),
@@ -3707,6 +3711,10 @@ impl State {
                 if i == self.moonlight_hosts.len() {
                     self.open_keyboard(TextField::MoonlightAddress);
                     return vec![];
+                }
+                if i == self.moonlight_hosts.len() + 2 {
+                    self.preferences.stream_client = self.preferences.stream_client.next();
+                    return vec![Effect::Save];
                 }
                 self.moonlight_hosts.clear();
                 self.moonlight_discovery_start = Some(Instant::now());
@@ -3860,6 +3868,17 @@ impl State {
                 if crate::stacks::compact(&self.preferences.stacks[i].source) {
                     let jellyfin = self.preferences.stacks[i].source == "jellyfin";
                     let plex = self.preferences.stacks[i].source == "plex";
+                    // Games have one more row, "Streaming app", before Unpair.
+                    let games = self.preferences.stacks[i].source == "moonlight";
+                    if games && option == 5 {
+                        self.preferences.stream_client = self.preferences.stream_client.next();
+                        return vec![Effect::Save];
+                    }
+                    let option = if games && option > 5 {
+                        option - 1
+                    } else {
+                        option
+                    };
                     match option {
                         0 => {
                             let pick = crate::stacks::collection_choices(self, i)

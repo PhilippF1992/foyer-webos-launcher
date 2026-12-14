@@ -34,7 +34,11 @@ pub fn redirect_to_home() -> Result<bool, String> {
 pub enum Request {
     Refresh,
     Launch(String),
-    MoonlightLaunch(crate::moonlight::MoonlightLink, i64),
+    MoonlightLaunch(
+        crate::moonlight::StreamClient,
+        crate::moonlight::MoonlightLink,
+        i64,
+    ),
     /// Close another app (best effort; webOS may refuse without root).
     CloseApp(String),
     /// Open Luma's web player app with these launch parameters. They hold
@@ -125,13 +129,15 @@ impl Platform {
                     } else {
                         Ok(())
                     }),
-                    Request::MoonlightLaunch(link, id) => Response::Launched(if webos {
-                        call("luna://com.webos.applicationManager/launch",
-                            json!({"id":"com.limelight.webos","params":crate::moonlight::launch_params(&link,id)}))
+                    Request::MoonlightLaunch(client, link, id) => {
+                        Response::Launched(if webos {
+                            call("luna://com.webos.applicationManager/launch",
+                            json!({"id":client.app_id(),"params":client.launch_params(&link,id)}))
                         .map(|_| ())
-                    } else {
-                        Ok(())
-                    }),
+                        } else {
+                            Ok(())
+                        })
+                    }
                     Request::CloseApp(id) => {
                         if webos && valid_app_id(&id) {
                             let _ = call(

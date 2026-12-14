@@ -123,12 +123,13 @@ pub const OPTION_COUNT: usize = 7;
 
 /// Sources whose stack options have no Type row and end with a sign-out row:
 /// Collection, Card shape, Show on Home, Move up, Move down, Sign out, Remove.
+/// Games add a Streaming app row before Unpair (8 rows).
 pub fn compact(source: &str) -> bool {
     matches!(source, "moonlight" | "jellyfin" | "plex")
 }
 pub fn option_count(source: &str) -> usize {
     if source == "moonlight" {
-        7
+        8
     } else {
         OPTION_COUNT
     }
