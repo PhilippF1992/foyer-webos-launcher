@@ -168,6 +168,9 @@ const READ_TIMEOUT: Duration = Duration::from_millis(50);
 /// Event-driven entity broadcasts rebuild every entity, so at most one is sent
 /// per interval (Home Assistant can stream dozens of changes per second).
 const BROADCAST_INTERVAL: Duration = Duration::from_millis(250);
+/// A slow rebuild stretches the wait to twice its duration (<= 33% duty cycle),
+/// but never beyond this, so one stall cannot freeze the tiles.
+const MAX_BROADCAST_WAIT: Duration = Duration::from_secs(2);
 fn timeout_socket(socket: &mut tungstenite::WebSocket<MaybeTlsStream<TcpStream>>) {
     match socket.get_mut() {
         MaybeTlsStream::Plain(s) => {
@@ -181,8 +184,11 @@ fn timeout_socket(socket: &mut tungstenite::WebSocket<MaybeTlsStream<TcpStream>>
 }
 /// Leading-edge throttle: the first change after a quiet period is sent at
 /// once, changes inside the interval are folded into one send when it ends.
+/// The interval counts from when the previous broadcast finished and grows to
+/// twice the rebuild time when that is slow, so a slow device keeps idle time.
 struct Coalesce {
     interval: Duration,
+    wait: Duration,
     last: Option<Instant>,
     dirty: bool,
 }
@@ -190,6 +196,7 @@ impl Coalesce {
     fn new(interval: Duration) -> Self {
         Self {
             interval,
+            wait: interval,
             last: None,
             dirty: false,
         }
@@ -203,12 +210,26 @@ impl Coalesce {
         self.dirty
             && self
                 .last
-                .is_none_or(|last| now.saturating_duration_since(last) >= self.interval)
+                .is_none_or(|last| now.saturating_duration_since(last) >= self.wait)
     }
     /// Record that the current state was just broadcast.
     fn sent(&mut self, now: Instant) {
-        self.last = Some(now);
+        self.sent_took(now, now);
+    }
+    /// Record a broadcast that started at `started` and finished at `finished`.
+    fn sent_took(&mut self, started: Instant, finished: Instant) {
+        let took = finished.saturating_duration_since(started);
+        self.wait = self.interval.max(took * 2).min(MAX_BROADCAST_WAIT);
+        self.last = Some(finished);
         self.dirty = false;
+    }
+    /// Run `send` if a broadcast is due. The wait starts when `send` returns.
+    fn flush(&mut self, mut clock: impl FnMut() -> Instant, send: impl FnOnce()) {
+        let started = clock();
+        if self.due(started) {
+            send();
+            self.sent_took(started, clock());
+        }
     }
 }
 fn update_entities(data: &Value, entities: &mut HashMap<String, Value>) -> bool {
@@ -302,12 +323,10 @@ fn run(
                     let _ = socket.close(None);
                     break;
                 }
-                let now = Instant::now();
-                if coalesce.due(now) {
-                    // Always the latest map, never an older snapshot.
-                    broadcast_entities(&entities, &rooms, &updates);
-                    coalesce.sent(now);
-                }
+                // Always the latest map, never an older snapshot.
+                coalesce.flush(Instant::now, || {
+                    broadcast_entities(&entities, &rooms, &updates)
+                });
                 if authenticated {
                     while let Ok(call) = calls.try_recv() {
                         if let Some((domain, _)) = call.entity_id.split_once('.') {
@@ -597,10 +616,87 @@ mod tests {
         c.mark_dirty();
         assert!(!c.due(t0));
     }
+    #[test]
+    fn coalesce_interval_starts_when_the_broadcast_finishes() {
+        let t0 = Instant::now();
+        let clock = std::cell::Cell::new(t0);
+        let mut c = Coalesce::new(BROADCAST_INTERVAL);
+        c.mark_dirty();
+        let mut sends = 0;
+        // A slow rebuild: the broadcast takes 300 ms.
+        c.flush(
+            || clock.get(),
+            || {
+                sends += 1;
+                clock.set(t0 + Duration::from_millis(300));
+            },
+        );
+        assert_eq!(sends, 1);
+        // Changes that arrived while it ran are not due right away ...
+        c.mark_dirty();
+        let finished = t0 + Duration::from_millis(300);
+        assert!(!c.due(finished));
+        assert!(!c.due(finished + BROADCAST_INTERVAL - Duration::from_millis(1)));
+        // ... only one full interval (here twice the rebuild time) after it ended.
+        assert!(c.due(finished + Duration::from_millis(600)));
+    }
+    #[test]
+    fn coalesce_flush_sends_only_when_due() {
+        let t0 = Instant::now();
+        let mut c = Coalesce::new(BROADCAST_INTERVAL);
+        let mut sends = 0;
+        c.flush(|| t0, || sends += 1);
+        assert_eq!(sends, 0, "clean");
+        c.mark_dirty();
+        c.flush(|| t0, || sends += 1);
+        c.mark_dirty();
+        c.flush(|| t0 + Duration::from_millis(10), || sends += 1);
+        assert_eq!(sends, 1, "second change waits for the interval");
+        c.flush(|| t0 + BROADCAST_INTERVAL, || sends += 1);
+        assert_eq!(sends, 2);
+    }
+    #[test]
+    fn coalesce_wait_adapts_to_slow_rebuilds_and_is_capped() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut c = Coalesce::new(BROADCAST_INTERVAL);
+        // Fast rebuild: the base interval.
+        c.mark_dirty();
+        c.sent_took(t0, t0 + ms(30));
+        c.mark_dirty();
+        assert!(!c.due(t0 + ms(30) + ms(249)));
+        assert!(c.due(t0 + ms(30) + ms(250)));
+        // 400 ms rebuild: idle for twice that (duty cycle <= 33%).
+        c.sent_took(t0, t0 + ms(400));
+        c.mark_dirty();
+        assert!(!c.due(t0 + ms(400) + ms(799)));
+        assert!(c.due(t0 + ms(400) + ms(800)));
+        // A huge stall is capped.
+        c.sent_took(t0, t0 + Duration::from_secs(10));
+        c.mark_dirty();
+        assert!(c.due(t0 + Duration::from_secs(10) + MAX_BROADCAST_WAIT));
+        // And it recovers once rebuilds are fast again.
+        c.sent_took(t0, t0 + ms(20));
+        c.mark_dirty();
+        assert!(c.due(t0 + ms(20) + BROADCAST_INTERVAL));
+    }
     /// A minimal Home Assistant: authenticates, answers the start-up requests,
     /// then streams `events` rapid `subscribe_entities` changes.
     fn fake_home_assistant(listener: std::net::TcpListener, events: u32) {
-        let (stream, _) = listener.accept().unwrap();
+        // Never block forever when the client does not connect.
+        listener.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "the client never connected");
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => panic!("accept failed: {e}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
@@ -653,7 +749,8 @@ mod tests {
         };
         let mut broadcasts = 0;
         let mut last = String::new();
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let started = Instant::now();
+        let deadline = started + Duration::from_secs(10);
         while last != EVENTS.to_string() && Instant::now() < deadline {
             if let Ok(Update::States(list)) = rx.recv_timeout(Duration::from_millis(100)) {
                 broadcasts += 1;
@@ -664,15 +761,17 @@ mod tests {
                     .unwrap_or_default();
             }
         }
+        let elapsed = started.elapsed();
         stop.store(true, Ordering::Relaxed);
         client.join().unwrap();
-        ha.join().unwrap();
+        ha.join().expect("the fake Home Assistant failed");
         assert_eq!(last, EVENTS.to_string(), "the final state is the latest");
-        // 4 start-up broadcasts plus about one per 250 ms for the ~0.6 s burst
-        // (200 without coalescing).
+        // 4 start-up broadcasts plus about one per 250 ms of elapsed time (a
+        // slow runner stretches the burst); 200 without coalescing.
+        let allowed = 4 + elapsed.as_millis() as u32 / 250 + 3;
         assert!(
-            broadcasts < 20,
-            "{broadcasts} broadcasts for {EVENTS} events"
+            broadcasts <= allowed && broadcasts < EVENTS / 2,
+            "{broadcasts} broadcasts for {EVENTS} events in {elapsed:?} (allowed {allowed})"
         );
     }
 }
