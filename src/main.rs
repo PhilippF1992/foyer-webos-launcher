@@ -2317,7 +2317,9 @@ fn run() -> Result<(), String> {
     let bitcoin_updates = if webos { Some(bitcoin_worker()) } else { None };
     let platform = Platform::new(webos);
     effects(
-        vec![Effect::Refresh, Effect::Root(None)],
+        // Stack rows are only in memory: fetch them again on every start (a
+        // launcher that webOS closed behind a streaming app comes back empty).
+        vec![Effect::Refresh, Effect::Root(None), Effect::StacksRefresh],
         &mut state,
         &platform,
         &preferences_path,
@@ -2485,6 +2487,7 @@ fn run() -> Result<(), String> {
     let mut last_minute = None;
     let mut frame = 0u64;
     let mut visible = true;
+    let mut stacks_at = Instant::now();
     let mut last_ha_view: Option<HaView> = None;
     let mut last_ha_connect = false;
     // Starfish requires a fully displayed/foreground native Wayland window.
@@ -3128,6 +3131,11 @@ fn run() -> Result<(), String> {
                         }
                         if webos {
                             pending.push(Effect::Refresh);
+                        }
+                        // Back from an app: bring the stack rows up to date (5 min apart).
+                        if stacks_at.elapsed() >= Duration::from_secs(300) {
+                            stacks_at = Instant::now();
+                            pending.push(Effect::StacksRefresh);
                         }
                         // Back from the web player: media has the new watch time.
                         if let Some(id) = state.web_player_item.take()
