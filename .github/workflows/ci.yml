@@ -50,7 +50,7 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             # Only what the PR touches: docs and release notes need no build.
             full=false
-            files="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+            files="$(git diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA")"
             code=false render=false
             if printf '%s\n' "$files" | grep -Evq '(^$|\.md$|^docs/|^\.changeset/|^license$|^\.github/FUNDING\.yml$)'; then
               code=true
@@ -62,11 +62,14 @@ jobs:
             # PRs were checked before they merged: only publish a new version.
             full=false code=false render=false
             version="$(node -p "require('./package.json').version")"
-            if gh api "repos/$GH_REPO/releases/tags/v$version" >/dev/null 2>&1; then
+            if reply="$(gh api "repos/$GH_REPO/releases/tags/v$version" 2>&1)"; then
               printf 'v%s is already published; nothing to do.\n' "$version"
-            else
+            elif printf '%s' "$reply" | grep -q 'HTTP 404'; then
               printf 'v%s has no release yet; building and publishing it.\n' "$version"
               code=true publish=true
+            else
+              printf 'Could not look up v%s: %s\n' "$version" "$reply" >&2
+              exit 1
             fi
           elif [ "$EVENT" = push ] || { [ "$EVENT" = workflow_dispatch ] && [ "$REF" = refs/heads/main ]; }; then
             publish=true
@@ -138,7 +141,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .build/assets
-          key: assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/**', 'vector-geometry/**', 'pnpm-lock.yaml') }}
+          key: assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/**', 'vector-geometry/**', 'pnpm-lock.yaml', 'appinfo.json', 'Cargo.lock') }}
       - name: Generate native assets
         if: steps.assets.outputs.cache-hit != 'true'
         run: pnpm assets
@@ -185,7 +188,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .build/assets
-          key: assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/**', 'vector-geometry/**', 'pnpm-lock.yaml') }}
+          key: assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/**', 'vector-geometry/**', 'pnpm-lock.yaml', 'appinfo.json', 'Cargo.lock') }}
       - name: Generate native assets
         if: steps.assets.outputs.cache-hit != 'true'
         run: pnpm assets
@@ -223,6 +226,11 @@ jobs:
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # One publisher at a time across branch and tag runs; the second one then
+    # sees the finished release and skips it.
+    concurrency:
+      group: publish-release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
