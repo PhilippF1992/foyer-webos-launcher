@@ -1,6 +1,8 @@
 name: CI
 
-# Pull requests run the checks that their changes need, in parallel jobs.
+# Pull requests run the checks that their changes need, in parallel jobs, and
+# every code PR build is published as the rolling release candidate (tag `rc`,
+# a prerelease the public feed never sees).
 # A push to main only checks whether package.json holds a version that has no
 # published release yet; if so it builds the package and publishes it. A pushed
 # v* tag or a manual run from main builds, tests and publishes everything.
@@ -31,6 +33,7 @@ jobs:
       code: ${{ steps.plan.outputs.code }}
       render: ${{ steps.plan.outputs.render }}
       publish: ${{ steps.plan.outputs.publish }}
+      rc: ${{ steps.plan.outputs.rc }}
       full: ${{ steps.plan.outputs.full }}
     steps:
       - uses: actions/checkout@v7
@@ -45,8 +48,9 @@ jobs:
           REF: ${{ github.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          code=true render=true publish=false full=true
+          code=true render=true publish=false full=true rc=false
           if [ "$EVENT" = pull_request ]; then
             # Only what the PR touches: docs and release notes need no build.
             full=false
@@ -57,6 +61,10 @@ jobs:
             fi
             if printf '%s\n' "$files" | grep -Eq '^(src/|assets/|native/|vector-geometry/|tests/|tools/|Cargo\.|\.github/(workflows|actions)/)'; then
               render=true
+            fi
+            # Release candidates need write access: not for PRs from forks.
+            if [ "$code" = true ] && [ "$HEAD_REPO" = "$GH_REPO" ]; then
+              rc=true
             fi
           elif [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
             # PRs were checked before they merged: only publish a new version.
@@ -73,14 +81,18 @@ jobs:
             fi
           elif [ "$EVENT" = push ] || { [ "$EVENT" = workflow_dispatch ] && [ "$REF" = refs/heads/main ]; }; then
             publish=true
+          elif [ "$EVENT" = workflow_dispatch ]; then
+            # A manual run from another branch publishes a release candidate.
+            rc=true
           fi
           {
             echo "code=$code"
             echo "render=$render"
             echo "publish=$publish"
+            echo "rc=$rc"
             echo "full=$full"
           } >> "$GITHUB_OUTPUT"
-          printf 'code=%s render=%s publish=%s full=%s\n' "$code" "$render" "$publish" "$full"
+          printf 'code=%s render=%s publish=%s rc=%s full=%s\n' "$code" "$render" "$publish" "$rc" "$full"
 
   format:
     name: Formatting
@@ -185,17 +197,42 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends $APT_BASE
       - name: Restore generated assets
         id: assets
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: .build/assets
           key: assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/**', 'vector-geometry/**', 'pnpm-lock.yaml', 'appinfo.json', 'Cargo.lock') }}
       - name: Generate native assets
         if: steps.assets.outputs.cache-hit != 'true'
         run: pnpm assets
+      # Saved before the candidate version is stamped, so the cache never holds it.
+      - name: Save generated assets
+        if: steps.assets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .build/assets
+          key: ${{ steps.assets.outputs.cache-primary-key }}
+      - name: Stamp the candidate version
+        if: needs.plan.outputs.rc == 'true'
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          # Numeric like every webOS version, far above the releases, unique per run and rerun:
+          # Homebrew Channel offers an update whenever the version differs.
+          version="$(node -p "const [a, b] = require('./package.json').version.split('.'); a + '.' + b + '.' + (100000 + Number(process.env.RUN_NUMBER) * 10 + Math.min(Number(process.env.RUN_ATTEMPT) - 1, 9))")"
+          VERSION="$version" node -e "
+            const fs = require('fs');
+            const s = fs.readFileSync('package.json', 'utf8').replace(/(\"version\": \")[^\"]+/, '\$1' + process.env.VERSION);
+            fs.writeFileSync('package.json', s);"
+          pnpm version:sync
+          printf '%s' "$version" > .build/assets/version.txt
+          printf 'Candidate version %s\n' "$version"
       - name: Set up the webOS SDK
         run: pnpm sdk
       - name: Cross-build and verify the native IPK and Homebrew feed
         id: package
+        env:
+          FEED_TAG: ${{ needs.plan.outputs.rc == 'true' && 'rc' || '' }}
         run: |
           export WEBOS_NDK="$GITHUB_WORKSPACE/.build/toolchain/arm-webos-linux-gnueabi_sdk-buildroot"
           pnpm build
@@ -214,6 +251,67 @@ jobs:
             dist/description.html
             dist/player-description.html
             dist/app-icon-large.png
+
+  candidate:
+    name: Publish release candidate
+    needs: [plan, package]
+    # Rolling prerelease `rc`: one fixed feed URL for the TV, never "latest", so the
+    # public feed is untouched. It follows the newest candidate build and does not
+    # wait for the other checks, which have their own results on the PR.
+    if: always() && needs.plan.outputs.rc == 'true' && needs.package.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: publish-candidate
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: foyer-release
+          path: release
+      - name: Publish the candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.package.outputs.tag }}
+          REF_NAME: ${{ github.head_ref || github.ref_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          title="Foyer RC ${version}"
+          from="branch ${REF_NAME}"
+          if [ -n "$PR_NUMBER" ]; then from="PR #${PR_NUMBER} (${REF_NAME})"; fi
+          notes="Release candidate ${version} from ${from}, head commit ${COMMIT_SHA:0:9} merged with main. Not a release: add https://github.com/${GH_REPO}/releases/download/rc/repo.json in Homebrew Channel to test it."
+          files=(release/*.ipk release/*.manifest.json release/sha256sums release/description.html release/player-description.html release/app-icon-large.png)
+
+          # The tag is made once, on main's tip, and never moved: a tag on a PR commit that
+          # changes workflow files cannot be written with the workflow token. The build's
+          # commit is in the notes.
+          if [ "$(gh release view rc --json isDraft --jq .isDraft 2>/dev/null || true)" = true ]; then
+            gh release delete rc --yes --cleanup-tag   # a creation that was interrupted
+          fi
+          if gh release view rc >/dev/null 2>&1; then
+            # New files first, the feed last, stale files after: a cancelled run
+            # still leaves a feed whose files all exist.
+            gh release upload rc "${files[@]}" --clobber
+            gh release upload rc release/repo.json --clobber
+            gh release edit rc --prerelease --latest=false --title "$title" --notes "$notes"
+            keep="$(for f in "${files[@]}" release/repo.json; do basename "$f"; done)"
+            gh release view rc --json assets --jq '.assets[].name' | while read -r name; do
+              if ! printf '%s\n' "$keep" | grep -qxF "$name"; then
+                gh release delete-asset rc "$name" -y
+              fi
+            done
+          else
+            main_tip="$(gh api "repos/$GH_REPO/commits/main" --jq .sha)"
+            gh release create rc "${files[@]}" release/repo.json \
+              --prerelease --target "$main_tip" --title "$title" --notes "$notes"
+          fi
+          printf 'Candidate %s is at https://github.com/%s/releases/download/rc/repo.json\n' "$version" "$GH_REPO"
 
   release:
     name: Publish release and Homebrew feed

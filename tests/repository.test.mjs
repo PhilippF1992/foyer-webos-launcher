@@ -43,7 +43,13 @@ async function fixture(t) {
 
 function generate(directory, env = {}) {
   const clean = { ...process.env };
-  for (const name of ['GITHUB_REPOSITORY', 'GITHUB_REF_TYPE', 'GITHUB_REF_NAME', 'RELEASE_TAG']) {
+  for (const name of [
+    'GITHUB_REPOSITORY',
+    'GITHUB_REF_TYPE',
+    'GITHUB_REF_NAME',
+    'RELEASE_TAG',
+    'FEED_TAG',
+  ]) {
     delete clean[name];
   }
   return spawnSync('node', [path.join(root, 'tools/repository.mjs')], {
@@ -110,4 +116,16 @@ test('a release tag that does not match the packaged version is rejected', async
   const result = generate(directory, { RELEASE_TAG: 'v9.9.9' });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Release tag must be v/);
+});
+
+test('FEED_TAG pins the feed to the rolling release candidate', async (t) => {
+  const { directory, app, files } = await fixture(t);
+  const result = generate(directory, { FEED_TAG: 'rc' });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  const feed = await readFeed(directory);
+  const base = 'https://github.com/PhilippF1992/foyer-webos-launcher/releases/download/rc';
+  assert.equal(feed.packages[0].manifest.ipkUrl, `${base}/${files.app}`);
+  assert.equal(feed.packages[0].fullDescriptionUrl, `${base}/description.html`);
+  assert.equal(feed.packages[0].manifest.version, app.version);
+  assert.notEqual(generate(directory, { FEED_TAG: 'rc/../x' }).status, 0);
 });

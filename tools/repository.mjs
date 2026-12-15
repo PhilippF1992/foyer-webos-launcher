@@ -22,7 +22,11 @@ if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid GitHub repo
 const sourceUrl = `https://github.com/${repository}`;
 // Per-release assets are pinned to this release's tag so an installed or older feed never
 // points at a newer release. Only repo.json itself is fetched from /releases/latest/download.
-const releaseUrl = `${sourceUrl}/releases/download/${tag}`;
+// FEED_TAG points the feed at another release's assets: the rolling release candidate
+// (tag `rc`) carries a stamped numeric version but keeps one fixed feed URL.
+const assetTag = process.env.FEED_TAG || tag;
+if (!/^[\w.-]+$/.test(assetTag)) throw new Error('Invalid FEED_TAG.');
+const releaseUrl = `${sourceUrl}/releases/download/${assetTag}`;
 const filename = `${manifest.id}_${manifest.version}_arm.ipk`;
 const output = path.join(root, 'dist');
 const bytes = await fs.readFile(path.join(output, filename));
