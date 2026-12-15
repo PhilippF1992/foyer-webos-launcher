@@ -1,5 +1,11 @@
 # lg-luma
 
+## 0.1.1
+
+### Patch Changes
+
+- 8ffc24a: Fetch the Home stack rows (Games, Jellyfin, Plex) again when Foyer starts, and the Games row again when you come back to Foyer, so a launcher that webOS closed behind a streaming app no longer returns without them.
+
 ## 0.1.0
 
 First Foyer release (a fork of Luma 2.2.160).
