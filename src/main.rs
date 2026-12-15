@@ -1606,18 +1606,22 @@ fn stacks_refresh(state: &mut State) {
             ));
         }
     }
-    if state.preferences.moonlight.paired {
-        // One Apollo list feeds every Games stack.
-        if state
+    moonlight_refresh(state);
+}
+
+/// One Apollo list feeds every Games stack. Safe to repeat: the saved list
+/// shows first and survives a failed fetch.
+fn moonlight_refresh(state: &State) {
+    if state.preferences.moonlight.paired
+        && state
             .preferences
             .stacks
             .iter()
             .any(|s| s.source == "moonlight")
-        {
-            moonlight_service().send(moonlight::Command::Fetch(
-                state.preferences.moonlight.clone(),
-            ));
-        }
+    {
+        moonlight_service().send(moonlight::Command::Fetch(
+            state.preferences.moonlight.clone(),
+        ));
     }
 }
 
@@ -2317,7 +2321,9 @@ fn run() -> Result<(), String> {
     let bitcoin_updates = if webos { Some(bitcoin_worker()) } else { None };
     let platform = Platform::new(webos);
     effects(
-        vec![Effect::Refresh, Effect::Root(None)],
+        // Stack rows are only in memory: fetch them again on every start (a
+        // launcher that webOS closed behind a streaming app comes back empty).
+        vec![Effect::Refresh, Effect::Root(None), Effect::StacksRefresh],
         &mut state,
         &platform,
         &preferences_path,
@@ -2485,6 +2491,7 @@ fn run() -> Result<(), String> {
     let mut last_minute = None;
     let mut frame = 0u64;
     let mut visible = true;
+    let mut stacks_at = Instant::now();
     let mut last_ha_view: Option<HaView> = None;
     let mut last_ha_connect = false;
     // Starfish requires a fully displayed/foreground native Wayland window.
@@ -3128,6 +3135,13 @@ fn run() -> Result<(), String> {
                         }
                         if webos {
                             pending.push(Effect::Refresh);
+                        }
+                        // Back from an app: bring the Games row up to date (1 min apart).
+                        // Jellyfin and Plex keep their rows; a failed fetch there would
+                        // empty them, so they refresh only at start.
+                        if stacks_at.elapsed() >= Duration::from_secs(60) {
+                            stacks_at = Instant::now();
+                            moonlight_refresh(&state);
                         }
                         // Back from the web player: media has the new watch time.
                         if let Some(id) = state.web_player_item.take()
