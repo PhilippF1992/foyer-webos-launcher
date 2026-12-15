@@ -1606,18 +1606,22 @@ fn stacks_refresh(state: &mut State) {
             ));
         }
     }
-    if state.preferences.moonlight.paired {
-        // One Apollo list feeds every Games stack.
-        if state
+    moonlight_refresh(state);
+}
+
+/// One Apollo list feeds every Games stack. Safe to repeat: the saved list
+/// shows first and survives a failed fetch.
+fn moonlight_refresh(state: &State) {
+    if state.preferences.moonlight.paired
+        && state
             .preferences
             .stacks
             .iter()
             .any(|s| s.source == "moonlight")
-        {
-            moonlight_service().send(moonlight::Command::Fetch(
-                state.preferences.moonlight.clone(),
-            ));
-        }
+    {
+        moonlight_service().send(moonlight::Command::Fetch(
+            state.preferences.moonlight.clone(),
+        ));
     }
 }
 
@@ -3132,10 +3136,12 @@ fn run() -> Result<(), String> {
                         if webos {
                             pending.push(Effect::Refresh);
                         }
-                        // Back from an app: bring the stack rows up to date (5 min apart).
-                        if stacks_at.elapsed() >= Duration::from_secs(300) {
+                        // Back from an app: bring the Games row up to date (1 min apart).
+                        // Jellyfin and Plex keep their rows; a failed fetch there would
+                        // empty them, so they refresh only at start.
+                        if stacks_at.elapsed() >= Duration::from_secs(60) {
                             stacks_at = Instant::now();
-                            pending.push(Effect::StacksRefresh);
+                            moonlight_refresh(&state);
                         }
                         // Back from the web player: media has the new watch time.
                         if let Some(id) = state.web_player_item.take()
