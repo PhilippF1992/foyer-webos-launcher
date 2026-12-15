@@ -43,7 +43,13 @@ async function fixture(t) {
 
 function generate(directory, env = {}) {
   const clean = { ...process.env };
-  for (const name of ['GITHUB_REPOSITORY', 'GITHUB_REF_TYPE', 'GITHUB_REF_NAME', 'RELEASE_TAG', 'FEED_TAG']) {
+  for (const name of [
+    'GITHUB_REPOSITORY',
+    'GITHUB_REF_TYPE',
+    'GITHUB_REF_NAME',
+    'RELEASE_TAG',
+    'FEED_TAG',
+  ]) {
     delete clean[name];
   }
   return spawnSync('node', [path.join(root, 'tools/repository.mjs')], {
