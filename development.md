@@ -493,7 +493,7 @@ The repository has a single workflow, `.github/workflows/ci.yml`, made of parall
   rolling GitHub prerelease `rc` (job `candidate`, right after `package`, without waiting for the
   other checks). A new commit on the PR replaces it. It is a prerelease, so the public feed
   (`releases/latest/download/repo.json`) never sees it. The build is stamped with a numeric
-  version `<major>.<minor>.<100000 + run number>` so Homebrew Channel offers it as an update, and
+  version `<major>.<minor>.<100000 + run number × 10 + rerun>` so Homebrew Channel offers it as an update, and
   its feed points at the `rc` assets. Add this repository once in Homebrew Channel on the TV:
 
   ```text
@@ -503,7 +503,9 @@ The repository has a single workflow, `.github/workflows/ci.yml`, made of parall
   After a candidate, the final release shows up as an update too (the versions differ). Only one
   candidate exists at a time: the newest PR build wins. PRs from forks and docs-only PRs publish
   none. A manual run (Actions → CI → Run workflow) on a branch other than `main` publishes a
-  candidate as well.
+  candidate as well. The `rc` tag stays on the tip of `main` that existed when it was created;
+  the release notes name the PR, the head commit and the stamped version. The companion player
+  is not stamped, so a changed player is not offered by Homebrew Channel until a real release.
 
 - **A push to `main`** repeats nothing the PR already proved. It only checks whether the version in
   `package.json` has a published release; if not (a merged release PR), it builds the package and
