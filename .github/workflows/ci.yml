@@ -1,5 +1,9 @@
 name: CI
 
+# Pull requests run the checks that their changes need, in parallel jobs.
+# A push to main only checks whether package.json holds a version that has no
+# published release yet; if so it builds the package and publishes it. A pushed
+# v* tag or a manual run from main builds, tests and publishes everything.
 on:
   push:
     branches: [main]
@@ -14,49 +18,177 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+env:
+  # Always needed: SDL headers for the Rust build and fonts for the assets.
+  APT_BASE: libsdl2-dev pkg-config woff2 python3-fonttools
+
 jobs:
-  build:
-    name: Rust checks, rendering, and native package
+  plan:
+    name: Plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 5
     outputs:
-      tag: ${{ steps.package.outputs.tag }}
+      code: ${{ steps.plan.outputs.code }}
+      render: ${{ steps.plan.outputs.render }}
+      publish: ${{ steps.plan.outputs.publish }}
+      full: ${{ steps.plan.outputs.full }}
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
         with:
-          node-version: '24'
-          cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+          fetch-depth: 0
+      - name: Decide what to run
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          code=true render=true publish=false full=true
+          if [ "$EVENT" = pull_request ]; then
+            # Only what the PR touches: docs and release notes need no build.
+            full=false
+            files="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+            code=false render=false
+            if printf '%s\n' "$files" | grep -Evq '(^$|\.md$|^docs/|^\.changeset/|^license$|^\.github/FUNDING\.yml$)'; then
+              code=true
+            fi
+            if printf '%s\n' "$files" | grep -Eq '^(src/|assets/|native/|vector-geometry/|tests/|tools/|Cargo\.|\.github/(workflows|actions)/)'; then
+              render=true
+            fi
+          elif [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            # PRs were checked before they merged: only publish a new version.
+            full=false code=false render=false
+            version="$(node -p "require('./package.json').version")"
+            if gh api "repos/$GH_REPO/releases/tags/v$version" >/dev/null 2>&1; then
+              printf 'v%s is already published; nothing to do.\n' "$version"
+            else
+              printf 'v%s has no release yet; building and publishing it.\n' "$version"
+              code=true publish=true
+            fi
+          elif [ "$EVENT" = push ] || { [ "$EVENT" = workflow_dispatch ] && [ "$REF" = refs/heads/main ]; }; then
+            publish=true
+          fi
+          {
+            echo "code=$code"
+            echo "render=$render"
+            echo "publish=$publish"
+            echo "full=$full"
+          } >> "$GITHUB_OUTPUT"
+          printf 'code=%s render=%s publish=%s full=%s\n' "$code" "$render" "$publish" "$full"
+
+  format:
+    name: Formatting
+    needs: [plan]
+    # Cheap, and docs are formatted too: run for every PR and release run.
+    if: github.event_name == 'pull_request' || needs.plan.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
       - uses: dtolnay/rust-toolchain@1.93.0
         with:
-          components: rustfmt, clippy
-          targets: armv7-unknown-linux-gnueabi
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
+          components: rustfmt
+      - run: pnpm format:check
+
+  checks:
+    name: Lint and unit tests
+    needs: [plan]
+    if: needs.plan.outputs.code == 'true' && needs.plan.outputs.publish != 'true' || needs.plan.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: dtolnay/rust-toolchain@1.93.0
         with:
-          key: webos-${{ hashFiles('tools/build-webos.sh', 'tools/setup-webos-sdk.mjs', 'tools/webos-runtime.mjs') }}
-      - name: Install desktop and asset dependencies
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
         run: |
-          apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-          sudo apt-get "${apt_options[@]}" update
-          # FontTools recommends large optional scientific Python packages. xauth is needed by xvfb-run.
-          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends \
-            libsdl2-dev pkg-config woff2 python3-fonttools libgl1-mesa-dri xvfb xauth
-      - name: Check formatting
-        run: pnpm format:check
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends $APT_BASE
       - name: Lint Rust and packaging tools
         run: pnpm check
       - name: Run unit tests
         run: pnpm test
+
+  smoke:
+    name: Desktop rendering
+    needs: [plan]
+    if: needs.plan.outputs.render == 'true' && needs.plan.outputs.publish != 'true' || needs.plan.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: dtolnay/rust-toolchain@1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          # FontTools recommends large optional scientific Python packages. xauth is needed by xvfb-run.
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            $APT_BASE libgl1-mesa-dri xvfb xauth
+      - name: Restore generated assets
+        id: assets
+        uses: actions/cache@v6
+        with:
+          path: .build/assets
+          key: assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/**', 'vector-geometry/**', 'pnpm-lock.yaml') }}
       - name: Generate native assets
+        if: steps.assets.outputs.cache-hit != 'true'
         run: pnpm assets
       - name: Exercise desktop rendering and mocked weather
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run -a -s '-screen 0 1920x1080x24' pnpm test:smoke
+      - name: Upload native rendering diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-rendering
+          if-no-files-found: ignore
+          retention-days: 7
+          include-hidden-files: true
+          path: |
+            .build/*.png
+            .build/*-render.json
+
+  package:
+    name: Native package
+    needs: [plan]
+    if: needs.plan.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      tag: ${{ steps.package.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: dtolnay/rust-toolchain@1.93.0
+        with:
+          targets: armv7-unknown-linux-gnueabi
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: webos-${{ hashFiles('tools/build-webos.sh', 'tools/setup-webos-sdk.mjs', 'tools/webos-runtime.mjs') }}
+      - name: Install system dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends $APT_BASE
+      - name: Restore generated assets
+        id: assets
+        uses: actions/cache@v6
+        with:
+          path: .build/assets
+          key: assets-${{ runner.os }}-${{ hashFiles('assets/**', 'tools/**', 'vector-geometry/**', 'pnpm-lock.yaml') }}
+      - name: Generate native assets
+        if: steps.assets.outputs.cache-hit != 'true'
+        run: pnpm assets
       - name: Set up the webOS SDK
         run: pnpm sdk
       - name: Cross-build and verify the native IPK and Homebrew feed
@@ -79,26 +211,16 @@ jobs:
             dist/description.html
             dist/player-description.html
             dist/app-icon-large.png
-      - name: Upload native rendering diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: native-rendering
-          if-no-files-found: ignore
-          retention-days: 7
-          include-hidden-files: true
-          path: |
-            .build/*.png
-            .build/*-render.json
 
   release:
     name: Publish release and Homebrew feed
-    # Normal pushes and pull requests only run checks. Publish by a v* tag
-    # or an explicit manual run from main after reviewing the built artifact.
+    needs: [plan, format, checks, smoke, package]
+    # Publish when the plan says so and nothing that ran failed. The checks are
+    # skipped on a main push that releases a new version: its PR already passed them.
     if: >-
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-    needs: [build]
+      always() && needs.plan.outputs.publish == 'true' &&
+      needs.package.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -112,7 +234,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_TAG: ${{ needs.package.outputs.tag }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

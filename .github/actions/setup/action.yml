@@ -1,0 +1,13 @@
+name: Set up Node and pnpm
+description: pnpm, Node.js and the locked JavaScript dependencies (the repository is already checked out)
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+        cache: pnpm
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile

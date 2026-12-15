@@ -480,8 +480,19 @@ small-text quality or presentation frame rate.
 
 ## Releases
 
-The repository has a single workflow, `.github/workflows/ci.yml`. Pull requests and `main` pushes
-only build and test; they never publish.
+The repository has a single workflow, `.github/workflows/ci.yml`, made of parallel jobs: `plan`
+(decides what runs), `format`, `checks` (lint and unit tests), `smoke` (desktop rendering),
+`package` (ARM build, IPK and feed) and `release`.
+
+- **Pull requests** run only what they touch (`plan`): docs, changesets and licence-only PRs run
+  nothing but the formatting check; code PRs add the lint, unit-test and package jobs; the
+  rendering job runs when `src/`, `assets/`, `native/`, `vector-geometry/`, `tests/`, `tools/`,
+  Cargo files or the workflow itself change. Generated assets are cached by the hash of their
+  sources. PRs never publish.
+- **A push to `main`** repeats nothing the PR already proved. It only checks whether the version in
+  `package.json` has a published release; if not (a merged release PR), it builds the package and
+  publishes the release. Any other merge ends after `plan`.
+- **A `v*` tag or a manual run from `main`** runs every job and publishes after all of them pass.
 
 **In PRs.** Add a changeset to feature/fix PRs that should appear in the next release:
 
@@ -503,8 +514,10 @@ verifies the synchronization without writing files; `pnpm version:sync` repairs 
 once CI is green. The first Foyer release is 0.1.0.
 
 **Publishing.** The `release` job of `ci.yml` publishes the GitHub release `v<version>` (titled
-`Foyer <version>`) after the `build` job succeeded. It runs on a pushed `v<version>` tag or on a
-manual run from `main` (Actions → CI → Run workflow, branch `main`). A published release ships the
+`Foyer <version>`) after the `package` job (and, on tag and manual runs, every other job)
+succeeded. Merging a release PR into `main` is enough: the push sees a version without a release
+and publishes it, creating the tag. A pushed `v<version>` tag or a manual run from `main`
+(Actions → CI → Run workflow, branch `main`) also publish. A published release ships the
 IPKs, their manifests, `sha256sums`, `description.html`, `player-description.html`, the large icon
 and `repo.json`. The job skips a version that is already published, resumes a draft, and refuses to
 continue when the `v<version>` tag already points to another commit: use a new version instead of
