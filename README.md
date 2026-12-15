@@ -173,7 +173,7 @@ Then install **Foyer** and **Foyer Player** from the list. The companion player 
 
 ### Manual (IPK)
 
-Download `com.philippfreese.foyer_0.1.0_arm.ipk` from [Releases](../../releases/latest) and install it with
+Download `com.philippfreese.foyer_0.1.1_arm.ipk` from [Releases](../../releases/latest) and install it with
 [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) or `ares-install`.
 To play Jellyfin and Plex videos, also install `com.philippfreese.foyer.player_0.0.11_all.ipk` from the same release.
 
