@@ -489,6 +489,22 @@ The repository has a single workflow, `.github/workflows/ci.yml`, made of parall
   rendering job runs when `src/`, `assets/`, `native/`, `vector-geometry/`, `tests/`, `tools/`,
   Cargo files or the workflow itself change. Generated assets are cached by the hash of their
   sources. PRs never publish.
+- **Release candidates.** Every PR that changes code also publishes its package build as the
+  rolling GitHub prerelease `rc` (job `candidate`, right after `package`, without waiting for the
+  other checks). A new commit on the PR replaces it. It is a prerelease, so the public feed
+  (`releases/latest/download/repo.json`) never sees it. The build is stamped with a numeric
+  version `<major>.<minor>.<100000 + run number>` so Homebrew Channel offers it as an update, and
+  its feed points at the `rc` assets. Add this repository once in Homebrew Channel on the TV:
+
+  ```text
+  https://github.com/PhilippF1992/foyer-webos-launcher/releases/download/rc/repo.json
+  ```
+
+  After a candidate, the final release shows up as an update too (the versions differ). Only one
+  candidate exists at a time: the newest PR build wins. PRs from forks and docs-only PRs publish
+  none. A manual run (Actions → CI → Run workflow) on a branch other than `main` publishes a
+  candidate as well.
+
 - **A push to `main`** repeats nothing the PR already proved. It only checks whether the version in
   `package.json` has a published release; if not (a merged release PR), it builds the package and
   publishes the release. Any other merge ends after `plan`.
